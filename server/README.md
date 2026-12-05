@@ -12,7 +12,7 @@ npm start
 ```
 
 Health check: open `http://localhost:4000/api/health` in a browser.
-Automated test (74 checks, uses temporary databases): `npm test`
+Automated test (103 checks, uses temporary databases): `npm test`
 
 ## What the server enforces
 

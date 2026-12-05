@@ -33,7 +33,7 @@ export function facultyLogin(message) {
   ], 'Log in', async (v) => {
     session.save(await api('POST', '/api/auth/login', { role: 'faculty', ...v, deviceHash: deviceId() }));
     await facultyHome();
-  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null);
+  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null, installCard());
 }
 function signup() {
   form([header('Faculty sign up', () => facultyLogin()), p('You need the faculty signup code from your college.', 'soft')], [
@@ -95,19 +95,54 @@ async function sectionItems() {
 async function startPage() {
   const [{ classrooms }, items] = await Promise.all([api('GET', '/api/faculty/classrooms'), sectionItems()]);
   if (!classrooms.length) {
-    show(header('Start session', home), el('div', { class: 'card center' }, empty('door', 'Add a classroom first. It saves the room location and Wi-Fi.'),
-      button('Add classroom', () => roomPage(null), '', 'plus')));
+    show(header('Start session', home), el('div', { class: 'card center' }, empty('door', 'Add a classroom first. It saves the room area and Wi-Fi.'),
+      button('Add classroom', () => open(roomPage, null), '', 'plus')));
     return;
   }
   const room = select('room', 'Classroom', classrooms.map((c) => [c.id, c.name]));
   const section = select('section', 'Section', items);
   const error = p('', 'bad');
+
+  // Where students must be: the classroom's saved area, or an area set now (this phone's GPS or a Google Maps link)
+  const { areaEditor } = await import('./map.js');
+  const stop = new AbortController();
+  const here = await areaEditor(null, stop.signal, { title: "Today's class area", intro: 'Only for this session. Stand in the class and tap "Use my location", or paste the place from Google Maps.' });
+  const hereBox = el('div', {}, ...here.nodes);
+  let choice = localStorage.getItem('areaChoice') === 'here' ? 'here' : 'saved';
+  const savedNote = p('', 'soft');
+  const describe = () => {
+    const c = classrooms.find((x) => String(x.id) === room.value);
+    savedNote.textContent = c ? `${c.name}: ${c.fence ? `drawn area with ${c.fence.points.length} corners` : `circle of ${c.radiusM} m`}, saved earlier.` : '';
+  };
+  room.nodes[1].addEventListener('change', describe);
+  const tabs = el('div', { class: 'tabs', role: 'tablist' });
+  let located = false;
+  const pick = (k) => {
+    choice = k;
+    localStorage.setItem('areaChoice', k);
+    for (const b of tabs.children) { b.classList.toggle('off', b.dataset.k !== k); b.setAttribute('aria-pressed', String(b.dataset.k === k)); }
+    hereBox.hidden = k !== 'here';
+    savedNote.hidden = k !== 'saved';
+    if (k === 'here' && !located) { located = true; here.locate(); } // find the teacher's position at once
+  };
+  for (const [k, text, ic] of [['saved', 'Saved area', 'door'], ['here', 'Where I am now', 'pin']]) {
+    const b = button(text, () => pick(k), 'small', ic);
+    b.dataset.k = k;
+    tabs.append(b);
+  }
   const go = button('Start', () => run(go, error, async () => {
-    const r = await api('POST', '/api/faculty/sessions', { classroomId: Number(room.value), section: section.value });
+    const body = { classroomId: Number(room.value), section: section.value, area: choice === 'here' ? here.value() : null };
+    const r = await api('POST', '/api/faculty/sessions', body);
     haptic(30);
     await livePage(r.session.id);
   }), '', 'play');
-  show(header('Start session', home, 'A QR code appears. Show it to the class.'), card(...room.nodes, ...section.nodes, error, go));
+  const gone = show(header('Start session', home, 'A QR code appears. Show it to the class.'),
+    card(...room.nodes, ...section.nodes),
+    card(el('div', { class: 'status' }, el('span', { class: 'bubble' }, icon('pin')), p('Where is the class?', 'big')), tabs, savedNote, hereBox),
+    error, go);
+  gone.addEventListener('abort', () => stop.abort());
+  describe();
+  pick(choice);
 }
 livePage.live = true; // always fresh: never shown from memory
 async function livePage(id) {
@@ -149,7 +184,9 @@ async function livePage(id) {
       })
       : [empty('users', 'No one has checked in yet.')]));
   }
-  const gone = show(header(`${first.session.classroom} · Section ${first.session.section}`, home),
+  const a = first.session.area;
+  const gone = show(header(`${first.session.classroom} · Section ${first.session.section}`, home,
+    a ? `Area: set at the start, ${a.fence ? `drawn with ${a.fence.points.length} corners` : `${a.radiusM} m around your location`}` : 'Area: the classroom\'s saved area'),
     el('div', { class: 'card qr-card' }, frame, timer, note, full),
     el('div', { class: 'count' }, big, heading), list,
     error, button('Flagged for review', () => open(flagsPage), 'ghost', 'flag'), end);
@@ -203,18 +240,18 @@ async function livePage(id) {
 // ---------- classrooms ----------
 async function roomsPage() {
   const { classrooms } = await api('GET', '/api/faculty/classrooms');
-  show(header('Classrooms', home), button('Add classroom', () => roomPage(null), '', 'plus'),
-    listCard(classrooms.map((c) => roomRow('door', c.name, `Radius ${c.radiusM} m · ${c.bssids.length} Wi-Fi`, null, small('Edit', () => roomPage(c), 'ghost', 'edit'))), 'door', 'No classrooms yet.'));
+  show(header('Classrooms', home), button('Add classroom', () => open(roomPage, null), '', 'plus'),
+    listCard(classrooms.map((c) => roomRow('door', c.name, `${c.fence ? `Drawn area, ${c.fence.points.length} corners` : `Circle, radius ${c.radiusM} m`} · ${c.wifiCheck ? `Wi-Fi check on (${c.bssids.length})` : 'Wi-Fi check off'}`, null,
+      small('Edit', () => open(roomPage, c), 'ghost', 'edit'))), 'door', 'No classrooms yet.'));
 }
 const BSSID = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/;
-function roomPage(room) {
-  let place = room ? { lat: room.lat, lng: room.lng } : null;
+async function roomPage(room) {
+  const { areaEditor } = await import('./map.js');
   let wifi = room ? [...room.bssids] : [];
+  let wifiOn = !!room?.wifiCheck;
   const [nameL, name] = field('name', 'Classroom name', { value: room?.name ?? '', autocapitalize: 'words' });
-  const [radiusL, radius] = field('radius', 'Allowed distance in metres', { type: 'number', min: 5, max: 1000, value: room?.radiusM ?? 40, inputMode: 'numeric' });
-  const [accL, accuracy] = field('accuracy', 'Largest GPS error in metres', { type: 'number', min: 5, max: 500, value: room?.maxAccuracyM ?? 50, inputMode: 'numeric' });
+  const [accL, accuracy] = field('accuracy', 'Largest GPS error allowed, in metres', { type: 'number', min: 5, max: 500, value: room?.maxAccuracyM ?? 50, inputMode: 'numeric' });
   const [bssidL, bssid] = field('bssid', 'Wi-Fi ID (BSSID), like aa:bb:cc:dd:ee:ff', { required: false, placeholder: 'aa:bb:cc:dd:ee:ff', autocomplete: 'off', spellcheck: false });
-  const where = p(place ? `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}` : 'Location not set', place ? 'ok' : 'soft');
   const list = el('div');
   const error = p('', 'bad');
   const drawWifi = () => list.replaceChildren(...wifi.map((b) => el('div', { class: 'row' }, el('span', {}, icon('wifi'), ' ', b),
@@ -229,40 +266,52 @@ function roomPage(room) {
     drawWifi();
     return true;
   };
-  const locate = button('Use my current location', () => run(locate, error, async () => {
-    where.textContent = 'Getting location...';
-    try {
-      const l = await getLocation();
-      place = { lat: l.lat, lng: l.lng };
-      where.className = l.accuracy > 30 ? 'warn' : 'ok';
-      where.textContent = `${l.lat.toFixed(6)}, ${l.lng.toFixed(6)} (±${Math.round(l.accuracy)} m)${l.accuracy > 30 ? ' - not exact. Use a phone near a window and try again.' : ''}`;
-      haptic(20);
-    } catch (e) {
-      where.textContent = place ? `${place.lat.toFixed(6)}, ${place.lng.toFixed(6)}` : 'Location not set';
-      throw e;
+  // Wi-Fi check: off = students need only GPS + face (for weak college Wi-Fi). On = they must also be on these Wi-Fi IDs.
+  const wifiNote = p('', 'soft');
+  const wifiBox = el('div', {},
+    p('Browsers cannot read the Wi-Fi ID. On a Windows PC on the classroom Wi-Fi, run: netsh wlan show interfaces, and copy the BSSID (it may be called AP BSSID). iPhone check-ins cannot read Wi-Fi either, so they go to you for review.', 'soft'),
+    list, bssidL, bssid, button('Add Wi-Fi ID', addWifi, 'plain', 'plus'));
+  const wifiTabs = el('div', { class: 'tabs', role: 'tablist' });
+  const setWifi = (on) => {
+    wifiOn = on;
+    for (const b of wifiTabs.children) {
+      const picked = (b.dataset.on === '1') === on;
+      b.classList.toggle('off', !picked);
+      b.setAttribute('aria-pressed', String(picked));
     }
-  }), 'ghost', 'pin');
+    wifiBox.hidden = !on;
+    wifiNote.textContent = on ? 'Students must be on one of these Wi-Fi networks to check in.' : 'Wi-Fi is not checked. Students check in with GPS location and face only.';
+  };
+  for (const [on, text, ic] of [[false, 'Off', 'x'], [true, 'Check Wi-Fi', 'wifi']]) {
+    const b = button(text, () => setWifi(on), 'small', ic);
+    b.dataset.on = on ? '1' : '0';
+    wifiTabs.append(b);
+  }
+  setWifi(wifiOn);
+  const stop = new AbortController(); // removes the map when the screen changes
+  const area = await areaEditor(room, stop.signal);
   const save = button('Save', () => run(save, error, async () => {
     if (!addWifi()) throw new Error(error.textContent);
     if (!name.value.trim()) throw new Error('Enter the classroom name.');
-    if (!place) throw new Error('Tap "Use my current location" first.');
-    if (!wifi.length) throw new Error('Add at least one Wi-Fi ID.');
-    const body = { name: name.value.trim(), ...place, radiusM: Number(radius.value), maxAccuracyM: Number(accuracy.value), bssids: wifi };
+    const place = area.value();
+    if (wifiOn && !wifi.length) throw new Error('Add at least one Wi-Fi ID, or turn the Wi-Fi check off.');
+    const body = { name: name.value.trim(), ...place, maxAccuracyM: Number(accuracy.value), bssids: wifi, wifiCheck: wifiOn };
     await (room ? api('PUT', `/api/faculty/classrooms/${room.id}`, body) : api('POST', '/api/faculty/classrooms', body));
     toast(room ? 'Classroom updated' : 'Classroom saved');
     await roomsPage();
   }), '', 'check');
-  show(header(room ? 'Edit classroom' : 'Add classroom', () => open(roomsPage)),
-    card(nameL, name, el('label', {}, 'Location: stand inside the classroom'), where, locate, radiusL, radius, accL, accuracy),
-    card(el('div', { class: 'status' }, el('span', { class: 'bubble' }, icon('wifi')), p('Classroom Wi-Fi', 'big')),
-      p('Browsers cannot read the Wi-Fi ID. On a Windows PC on the classroom Wi-Fi, run: netsh wlan show interfaces, and copy the BSSID (it may be called AP BSSID).', 'soft'),
-      list, bssidL, bssid, button('Add Wi-Fi ID', addWifi, 'plain', 'plus')),
+  const gone = show(header(room ? 'Edit classroom' : 'Add classroom', () => open(roomsPage)),
+    card(nameL, name),
+    card(...area.nodes, accL, accuracy),
+    card(el('div', { class: 'status' }, el('span', { class: 'bubble' }, icon('wifi')), p('Classroom Wi-Fi (optional)', 'big')),
+      wifiTabs, wifiNote, wifiBox),
     error, save,
     room ? confirmButton('Delete classroom', 'Tap again to delete', (b) => run(b, error, async () => {
       await api('DELETE', `/api/faculty/classrooms/${room.id}`);
       toast('Classroom deleted', 'warn');
       await roomsPage();
     }), 'plain bad', 'trash') : null);
+  gone.addEventListener('abort', () => stop.abort());
   drawWifi();
 }
 
@@ -314,8 +363,8 @@ async function studentsPage(section = 'ALL') {
   const error = p('', 'bad');
   const pick = select('section', 'Section', items, section, (v) => open(studentsPage, v));
   show(header('Students', home, `${students.length} student${students.length === 1 ? '' : 's'}`), card(...pick.nodes), error,
-    listCard(students.map((s) => row(s.name, `${s.registerNo} · Section ${s.section} · present ${s.present} of ${s.workingDays} days${s.faceEnrolled ? '' : ' · face not enrolled'}`,
-      [`${s.percent}%`, !s.workingDays ? '' : s.percent >= 75 ? 'ok' : s.percent >= 60 ? 'warn' : 'bad'],
+    listCard(students.map((s) => row(s.name, `${s.registerNo} · Section ${s.section} · present ${s.present} of ${s.workingDays} days${s.faceEnrolled ? '' : ' · face not enrolled'}${s.sameFaceAs?.length ? ` · same face as ${s.sameFaceAs.join(', ')}: reset the wrong one` : ''}`,
+      s.sameFaceAs?.length ? ['Same face', 'bad'] : [`${s.percent}%`, !s.workingDays ? '' : s.percent >= 75 ? 'ok' : s.percent >= 60 ? 'warn' : 'bad'],
       ...(s.faceEnrolled ? [confirmButton('Reset face', 'Tap again to reset', (b) => run(b, error, async () => {
         await api('POST', `/api/faculty/students/${s.id}/reset-face`);
         toast(`Face reset for ${s.name}`, 'warn');

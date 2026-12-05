@@ -84,6 +84,13 @@ CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);
 `);
 
 // Upgrade databases created before token_version existed
+// Columns added after the first release
+const hasColumn = (table, column) => db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
+if (!hasColumn('classrooms', 'fence')) db.exec('ALTER TABLE classrooms ADD COLUMN fence TEXT'); // drawn area (JSON), or NULL for a circle
+for (const column of ['lat', 'lng', 'accuracy_m']) if (!hasColumn('attempts', column)) db.exec(`ALTER TABLE attempts ADD COLUMN ${column} REAL`);
+if (!hasColumn('sessions', 'area')) db.exec('ALTER TABLE sessions ADD COLUMN area TEXT'); // area set at the start of this session (JSON), or NULL = the classroom's area
+// 1 = students must be on one of the classroom's Wi-Fi access points. 0 (default) = Wi-Fi is not checked (GPS + face only)
+if (!hasColumn('classrooms', 'wifi_check')) db.exec('ALTER TABLE classrooms ADD COLUMN wifi_check INTEGER NOT NULL DEFAULT 0');
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'token_version')) {
   db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 }

@@ -144,6 +144,57 @@ function distanceMeters(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
+// Metres east and north of (lat0, lng0). Exact enough for a campus, and for the message when someone is far away.
+function toMetres(lat, lng, lat0, lng0) {
+  const k = Math.PI / 180;
+  return [(lng - lng0) * k * 6371000 * Math.cos(lat0 * k), (lat - lat0) * k * 6371000];
+}
+
+// How far a point is outside a drawn area (polygon of [lat, lng] corners): 0 when inside.
+function outsidePolygon(lat, lng, points) {
+  const [lat0, lng0] = points[0];
+  const [px, py] = toMetres(lat, lng, lat0, lng0);
+  const corners = points.map(([a, b]) => toMetres(a, b, lat0, lng0));
+  let inside = false, nearest = Infinity;
+  for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+    const [xi, yi] = corners[i], [xj, yj] = corners[j];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+    const dx = xj - xi, dy = yj - yi, len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, ((px - xi) * dx + (py - yi) * dy) / len)) : 0;
+    nearest = Math.min(nearest, Math.hypot(px - (xi + t * dx), py - (yi + t * dy)));
+  }
+  return inside ? 0 : nearest;
+}
+
+// How far a point is outside a classroom's area: a drawn area if there is one, else the circle (centre + radius).
+function outsideRoom(lat, lng, room) {
+  const fence = room.fence ? JSON.parse(room.fence) : null;
+  if (fence?.type === 'polygon') return outsidePolygon(lat, lng, fence.points);
+  return Math.max(0, distanceMeters(lat, lng, room.lat, room.lng) - room.radius_m);
+}
+
+// A location from text: a Google Maps link, "13.0201, 80.1053", or 13°01'12.6"N 80°06'19.2"E. null if none is found.
+function coordsFromText(text) {
+  let s = String(text || '');
+  try { s = decodeURIComponent(s); } catch { /* keep the text as it is */ }
+  s = s.replace(/\+/g, ' ');
+  const pair = (a, b) => (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a) <= 90 && Math.abs(b) <= 180 && !(a === 0 && b === 0) ? { lat: a, lng: b } : null);
+  const N = '(-?\\d{1,3}(?:\\.\\d+)?)';
+  let m = new RegExp(`!3d${N}!4d${N}`).exec(s); // the pin of a place
+  if (m) return pair(Number(m[1]), Number(m[2]));
+  m = new RegExp(`[?&](?:q|query|ll|destination|center)=${N}\\s*,\\s*${N}`).exec(s);
+  if (m) return pair(Number(m[1]), Number(m[2]));
+  m = new RegExp(`@${N},${N}`).exec(s); // the middle of the map
+  if (m) return pair(Number(m[1]), Number(m[2]));
+  m = /(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.]+)["″]?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})['′]\s*([\d.]+)["″]?\s*([EW])/i.exec(s);
+  if (m) {
+    const deg = (d, min, sec, side) => (Number(d) + Number(min) / 60 + Number(sec) / 3600) * (/[SW]/i.test(side) ? -1 : 1);
+    return pair(deg(m[1], m[2], m[3], m[4]), deg(m[5], m[6], m[7], m[8]));
+  }
+  m = /(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/.exec(s);
+  return m ? pair(Number(m[1]), Number(m[2])) : null;
+}
+
 function normalizeBssid(b) {
   return String(b || '').trim().toLowerCase();
 }
@@ -152,5 +203,5 @@ module.exports = {
   safeEqual, hashPassword, verifyPassword, signToken, verifyToken,
   makeQrToken, parseQrToken, checkQrToken, makeTicket, checkTicket,
   validEmbedding, averageEmbeddings, cosine, encryptEmbedding, decryptEmbedding,
-  distanceMeters, normalizeBssid,
+  distanceMeters, outsidePolygon, outsideRoom, coordsFromText, normalizeBssid,
 };

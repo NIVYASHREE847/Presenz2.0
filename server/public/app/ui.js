@@ -6,6 +6,13 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 // The app is laid out for phones, so pinch zoom is turned off (iPhone Safari ignores user-scalable=no). CSS touch-action stops double-tap zoom.
 for (const type of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
 document.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// Older iPhones can still zoom on a double tap on text. Buttons, fields and the map are left alone, so fast taps on them still work.
+let lastTap = 0;
+document.addEventListener('touchend', (e) => {
+  const now = e.timeStamp;
+  if (now - lastTap < 350 && e.touches.length === 0 && !e.target.closest('button, a, input, select, textarea, label, .leaflet-container')) e.preventDefault();
+  lastTap = now;
+}, { passive: false });
 
 // ---------- building blocks ----------
 export function el(tag, props = {}, ...children) {
@@ -50,6 +57,11 @@ const ICONS = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/>',
   sparkle: '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
+  plusSquare: '<path d="M4 4h16v16H4zM12 8v8M8 12h8"/>',
+  dots: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5"/>',
+  dotsV: '<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3.5"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
 };
 export function icon(name, cls = '') {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -204,6 +216,11 @@ export function show(...nodes) {
   still = false;
   shown++;
   return cancel.signal;
+}
+/** Runs [draw] (which shows a page at once) with no entrance animation and the same scroll position: for live updates. */
+export function quietly(draw) {
+  still = true;
+  try { draw(); } finally { still = false; }
 }
 export const whenIdle = (f, delay = 0) => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(() => f(), { timeout: 3000 }) : f()), delay);
 function skeleton() {
@@ -379,13 +396,29 @@ export function select(key, label, items, chosen, onChange = () => {}) {
   s.addEventListener('change', () => onChange(s.value));
   return { nodes: [el('label', { htmlFor: 'f-' + key }, label), s], get value() { return s.value; } };
 }
-export function getLocation() {
+/**
+ * The phone's location. The first answer is often a rough guess from Wi-Fi or the mobile network, so this listens
+ * for up to [wait] ms and keeps the most accurate reading, stopping early once it is within [goodM] metres.
+ */
+export function getLocation({ goodM = 15, wait = 10_000 } = {}) {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('Location is not available in this browser.'));
-    navigator.geolocation.getCurrentPosition(
-      ({ coords: c }) => resolve({ lat: c.latitude, lng: c.longitude, accuracy: c.accuracy }),
-      (e) => reject(new Error(e.code === 1 ? 'Allow location for this site, with Precise Location on.' : 'Could not get your location. Try near a window.')),
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 0 });
+    let best = null, watch = null, ended = false;
+    const end = (problem) => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(timer);
+      if (watch !== null) navigator.geolocation.clearWatch(watch);
+      if (best && !problem) resolve(best);
+      else reject(new Error(problem || 'Could not get your location. Turn on GPS / Location and try near a window.'));
+    };
+    const timer = setTimeout(() => end(), wait);
+    watch = navigator.geolocation.watchPosition(({ coords: c }) => {
+      if (!best || c.accuracy < best.accuracy) best = { lat: c.latitude, lng: c.longitude, accuracy: c.accuracy };
+      if (best.accuracy <= goodM) end();
+    }, (e) => {
+      if (e.code === 1) end('Allow location for this site, with Precise Location on.');
+    }, { enableHighAccuracy: true, timeout: wait, maximumAge: 0 });
   });
 }
 
@@ -404,18 +437,83 @@ export function keepAwake(stop) {
   stop.addEventListener('abort', () => { lock?.release().catch(() => {}); iosApp()?.postMessage({ keepAwake: false }); });
 }
 
-let installEvent = null;
+let installEvent = null; // Android and computers: the browser's own install window
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; });
-/** A card that explains how to put Presenz on the home screen, or null when it is already an app. */
+addEventListener('appinstalled', () => {
+  installEvent = null;
+  document.querySelectorAll('.install').forEach((c) => c.remove());
+  toast('Presenz is installed. Open it from your home screen.');
+});
+
+function device() {
+  const ua = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  return {
+    ios, ipad: ios && !/iPhone|iPod/.test(ua), android: /Android/.test(ua),
+    browser: /CriOS/.test(ua) ? 'Chrome' : /FxiOS/.test(ua) ? 'Firefox' : /EdgiOS/.test(ua) ? 'Edge'
+      : /FBAN|FBAV|Instagram|Line\/|GSA\/|Snapchat|LinkedInApp/.test(ua) ? 'app' : 'Safari',
+  };
+}
+const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone || inIosApp();
+
+/** A card with an Install button, or null when Presenz already runs as an app. */
 export function installCard() {
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone || inIosApp();
-  if (standalone || localStorage.getItem('installHidden')) return null;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (!ios && !installEvent && !/Android/.test(navigator.userAgent)) return null;
+  if (isInstalled() || localStorage.getItem('installHidden')) return null;
+  const d = device();
+  if (!d.ios && !d.android && !installEvent) return null;
   const box = el('div', { class: 'card install' });
+  const install = button('Install', async () => {
+    if (!installEvent) return installGuide(d); // iPhone and iPad have no install window: show the steps instead
+    installEvent.prompt();
+    const choice = await installEvent.userChoice.catch(() => null);
+    installEvent = null;
+    if (choice?.outcome === 'accepted') box.remove();
+  }, 'small', 'download');
   const hide = button('Not now', () => { localStorage.setItem('installHidden', '1'); box.classList.add('leave'); setTimeout(() => box.remove(), 300); }, 'plain small');
-  const how = ios ? 'Tap Share, then "Add to Home Screen".' : installEvent ? 'Open it like an app, full screen.' : 'Open the browser menu, then "Add to Home screen" or "Install app".';
-  box.append(el('span', { class: 'bubble' }, icon('phone')), el('div', {}, el('strong', {}, 'Add Presenz to your home screen'), p(how, 'soft')),
-    el('div', { class: 'actions' }, installEvent ? button('Install', async () => { installEvent.prompt(); await installEvent.userChoice.catch(() => {}); installEvent = null; box.remove(); }, 'small') : null, hide));
+  box.append(el('span', { class: 'bubble' }, icon('phone')),
+    el('div', {}, el('strong', {}, 'Install Presenz on this ' + (d.ipad ? 'iPad' : 'phone')), p('It opens full screen from your home screen, like an app.', 'soft')),
+    el('div', { class: 'actions' }, install, hide));
   return box;
+}
+
+/** Step-by-step help for adding Presenz to the home screen, in a sheet that slides up. */
+function installGuide(d) {
+  const b = (text) => el('b', {}, text);
+  const step = (iconName, ...text) => el('li', {}, el('span', { class: 'bubble' }, icon(iconName)), el('div', {}, ...text));
+  let title = 'Install Presenz', intro = null, steps, hint = null;
+  if (d.ios && d.browser === 'app') {
+    intro = 'This page is open inside another app. Apps can be added to the home screen only from Safari.';
+    steps = [step('dots', 'Tap ', b('⋯'), ' or the compass icon, then ', b('Open in Safari'), '.'), step('download', 'In Safari, tap ', b('Install'), ' on this page again.')];
+  } else if (d.ios) {
+    title = d.ipad ? 'Install on iPad' : 'Install on iPhone';
+    intro = 'Apple does not let websites install apps with one button, so it takes a few taps in ' + d.browser + ':';
+    const share = d.browser === 'Safari'
+      ? step('dots', 'Tap ', b('⋯'), d.ipad ? ' or the Share button ' : ' next to the address bar, then ', ...(d.ipad ? [icon('share', 'inline'), ' at the top.'] : [b('Share'), '. (If you see the Share button ', icon('share', 'inline'), ' in the bar, tap it.)']))
+      : step('share', 'Tap the Share button ', icon('share', 'inline'), ' in the address bar.');
+    steps = [share,
+      step('plusSquare', 'Scroll down and tap ', b('Add to Home Screen'), '.'),
+      step('check', 'Keep ', b('Open as Web App'), ' on, then tap ', b('Add'), '.'),
+      step('phone', 'Open ', b('Presenz'), ' from your home screen and log in once more.')];
+    if (d.browser === 'Safari') hint = d.ipad ? el('div', { class: 'pointer up' }, icon('up')) : el('p', { class: 'hint-down' }, '⋯ is just below this sheet', icon('down'));
+  } else {
+    steps = [step('dotsV', 'Open the browser menu ', b('⋮'), ' (top right).'),
+      step('plusSquare', 'Tap ', b('Install app'), ' or ', b('Add to Home screen'), '.'),
+      step('phone', 'Open ', b('Presenz'), ' from your home screen.')];
+  }
+  steps.forEach((s, i) => s.style.setProperty('--i', i));
+  const done = button('Got it', () => close());
+  const sheet = el('div', { class: 'sheet', role: 'dialog', ariaModal: 'true', ariaLabel: title },
+    el('div', { class: 'grip' }), el('h2', {}, title), intro ? p(intro, 'soft') : null, el('ol', { class: 'guide' }, ...steps), done,
+    hint && hint.tagName === 'P' ? hint : null);
+  const back = el('div', { class: 'sheet-back', on: { click: (e) => { if (e.target === back) close(); } } }, hint && hint.tagName !== 'P' ? hint : null, sheet);
+  const keys = (e) => { if (e.key === 'Escape') close(); };
+  function close() {
+    document.removeEventListener('keydown', keys);
+    back.classList.add('out');
+    setTimeout(() => back.remove(), 280);
+  }
+  document.addEventListener('keydown', keys);
+  signal().addEventListener('abort', close, { once: true }); // the page changed
+  document.body.append(back);
+  haptic(10);
 }

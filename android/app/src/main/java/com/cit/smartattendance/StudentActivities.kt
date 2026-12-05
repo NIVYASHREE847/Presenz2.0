@@ -259,9 +259,10 @@ class MarkAttendanceActivity : BaseActivity() {
 
             running(Step.WIFI, "Reading Wi-Fi...")
             val wr = WifiChecker.read(this)
-            if (!wr.ok) { fail(Step.WIFI, wr.message); setBusy(false); return@launchApi }
-            wifi = wr
-            setState(Step.WIFI, "${wr.message} (${wr.bssid})", true)
+            // Wi-Fi is optional: most classrooms do not check it. If it cannot be read, carry on without it;
+            // the server refuses only when this classroom's faculty turned the Wi-Fi check on.
+            wifi = if (wr.ok) wr else WifiResult(false, "", "", wr.message)
+            setState(Step.WIFI, if (wr.ok) "${wr.message} (${wr.bssid})" else "Skipped (${wr.message})", true)
 
             running(Step.GPS, "Getting GPS location (stand near a window)...")
             if (!LocationHelper.isLocationOn(this)) { fail(Step.GPS, "Turn ON Location (GPS) and try again."); setBusy(false); return@launchApi }
@@ -281,7 +282,7 @@ class MarkAttendanceActivity : BaseActivity() {
         val l = location
         if (w == null || l == null) throw ApiException("The check-in was interrupted. Please try again.")
         return JSONObject()
-            .put("bssid", w.bssid).put("ssid", w.ssid)
+            .apply { if (w.bssid.isBlank()) put("noWifi", true) else put("bssid", w.bssid).put("ssid", w.ssid) }
             .put("lat", l.latitude).put("lng", l.longitude).put("accuracy", l.accuracy.toDouble())
             .put("isMock", LocationHelper.isMock(l))
             .put("deviceHash", DeviceId.get(this))

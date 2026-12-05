@@ -69,6 +69,39 @@ function parseEmbeddings(list) {
   return sec.averageEmbeddings(list);
 }
 
+// ---- One face, one student ----
+// Decrypted face templates, kept in memory so each check does not decrypt every student again.
+// Keyed by user id; an entry is used only while its encrypted text is the same (a reset or new enrolment changes it).
+const faceCache = new Map();
+function enrolledFaces() {
+  const rows = db.prepare("SELECT id, register_no, face_enc FROM users WHERE role = 'student' AND face_enc IS NOT NULL").all();
+  const seen = new Set();
+  const out = rows.map((r) => {
+    seen.add(r.id);
+    let hit = faceCache.get(r.id);
+    if (!hit || hit.enc !== r.face_enc) {
+      let vec = null;
+      try { vec = sec.decryptEmbedding(r.face_enc); } catch { /* unreadable template: skipped */ }
+      hit = { enc: r.face_enc, vec };
+      faceCache.set(r.id, hit);
+    }
+    return { id: r.id, registerNo: r.register_no, vec: hit.vec };
+  });
+  for (const id of faceCache.keys()) if (!seen.has(id)) faceCache.delete(id);
+  return out.filter((f) => f.vec);
+}
+// The other student whose enrolled face is most like [face] (score >= the match threshold), or null.
+function sameFace(face, exceptId = null) {
+  let best = null;
+  for (const f of enrolledFaces()) {
+    if (f.id === exceptId) continue;
+    const score = sec.cosine(f.vec, face);
+    if (score >= config.faceThreshold && (!best || score > best.score)) best = { ...f, score };
+  }
+  return best;
+}
+const SAME_FACE = 'This face is already registered to another student. One face can have only one account. If this is a mistake, ask your faculty.';
+
 // Convert a UTC ISO timestamp to local "HH:MM:SS"
 const localTime = (iso) => (iso ? localParts(new Date(iso)).time : '');
 const signupDate = (u) => localParts(new Date(u.created_at.replace(' ', 'T') + 'Z')).date;
@@ -130,6 +163,7 @@ route('POST', '/api/auth/signup/student', null, async (req, body) => {
   if (password.length < 6) throw bad('Password must be at least 6 characters.');
   const face = parseEmbeddings(body.faceEmbeddings);
   if (db.prepare('SELECT id FROM users WHERE register_no = ?').get(registerNo)) throw new HttpError(409, 'This register number is already registered. Please log in.');
+  if (sameFace(face)) throw new HttpError(409, SAME_FACE);
   const r = db.prepare(`INSERT INTO users (role, name, register_no, department, section, password_hash, face_enc, face_enrolled_at, device_hash)
     VALUES ('student', ?, ?, ?, ?, ?, ?, ?, ?)`).run(name, registerNo, department, section, sec.hashPassword(password), sec.encryptEmbedding(face), nowIso(), str(body.deviceHash, 128));
   const user = getUser(Number(r.lastInsertRowid));
@@ -182,6 +216,7 @@ route('GET', '/api/me', 'any', (req, body, user) => ({ user: publicUser(user), w
 route('POST', '/api/student/face', 'student', (req, body, user) => {
   if (user.face_enc) throw new HttpError(409, 'Face is already enrolled. Ask your faculty to reset it if needed.');
   const face = parseEmbeddings(body.faceEmbeddings);
+  if (sameFace(face, user.id)) throw new HttpError(409, SAME_FACE);
   db.prepare('UPDATE users SET face_enc = ?, face_enrolled_at = ? WHERE id = ?').run(sec.encryptEmbedding(face), nowIso(), user.id);
   return { ok: true, user: publicUser(getUser(user.id)) };
 });
@@ -207,7 +242,7 @@ route('GET', '/api/student/dashboard', 'student', (req, body, user) => {
   return {
     user: publicUser(user),
     window: w,
-    webCheckin: config.allowNoWifi,
+    webCheckin: true, // the server decides per classroom (Wi-Fi check off, or ALLOW_NO_WIFI)
     today: today ? { marked: true, status: today.status, time: localTime(today.marked_at) } : { marked: false },
     stats: studentStats(user),
     history,
@@ -221,8 +256,10 @@ function presenceChecks(user, body, mode) {
   const w = windowStatus();
   const deviceHash = str(body.deviceHash, 128);
   const ctx = { w, deviceHash, sessionId: null, checks: { time: false, qr: false, wifi: false, location: false, liveness: false, face: false, device: false } };
-  const log = (result, reason) => db.prepare('INSERT INTO attempts (student_id, session_id, at, result, reason, device_hash) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(user.id, ctx.sessionId, nowIso(), result, reason || null, deviceHash);
+  const num = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+  // the reported location is kept with every attempt, so a wrong "far away" can be looked into later
+  const log = (result, reason) => db.prepare('INSERT INTO attempts (student_id, session_id, at, result, reason, device_hash, lat, lng, accuracy_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(user.id, ctx.sessionId, nowIso(), result, reason || null, deviceHash, num(body.lat), num(body.lng), num(body.accuracy));
   ctx.finish = (result, reason, extra = {}) => { log(result, reason); return { status: result, reason: reason || '', checks: ctx.checks, ...extra }; };
   const fail = (reason) => { ctx.error = ctx.finish('REJECTED', reason); return ctx; };
 
@@ -257,9 +294,14 @@ function presenceChecks(user, body, mode) {
   ctx.room = room;
   ctx.checks.qr = true;
 
-  // 4. Campus Wi-Fi (access point BSSID). iPhone browsers cannot read it: if ALLOW_NO_WIFI is on, such
-  //    check-ins are accepted but always FLAGGED, so a faculty member decides.
-  if (body.noWifi === true) {
+  // 4. Campus Wi-Fi (access point BSSID), only for classrooms where the faculty turned the Wi-Fi check on.
+  //    iPhone browsers cannot read it: if ALLOW_NO_WIFI is on, such check-ins are accepted but always
+  //    FLAGGED, so a faculty member decides.
+  if (!room.wifi_check) {
+    const bssid = sec.normalizeBssid(body.bssid);
+    ctx.bssid = bssid && bssid !== '02:00:00:00:00:00' ? bssid : ''; // kept for the record, not checked
+    ctx.checks.wifi = true; // not needed for this classroom
+  } else if (body.noWifi === true) {
     if (!config.allowNoWifi) return fail('Check-in without Wi-Fi is turned off. Use the Android app.');
     ctx.noWifi = true;
     ctx.bssid = '';
@@ -277,8 +319,17 @@ function presenceChecks(user, body, mode) {
   if (body.isMock === true) return fail('Mock (fake) location detected. Turn off fake GPS apps.');
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail('Location not available.');
   if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > room.max_accuracy_m) return fail(`Location not accurate enough (±${Math.round(accuracy) || '?'} m). Move near a window and retry.`);
-  const distance = sec.distanceMeters(lat, lng, room.lat, room.lng);
-  if (distance > room.radius_m) return fail(`You are ${Math.round(distance)} m away from ${room.name}. Allowed: ${room.radius_m} m.`);
+  // The area set when this session started (by the faculty member's phone or a map link), else the classroom's saved area
+  const area = session.area ? JSON.parse(session.area) : null;
+  const place = area ? { lat: area.lat, lng: area.lng, radius_m: area.radiusM, fence: area.fence ? JSON.stringify(area.fence) : null } : room;
+  const distance = sec.distanceMeters(lat, lng, place.lat, place.lng);
+  // A phone's position can be off by its reported accuracy, so that much is allowed (at most GPS_SLACK_M)
+  const outside = sec.outsideRoom(lat, lng, place);
+  if (outside > Math.min(accuracy, GPS_SLACK_M)) {
+    const far = outside >= 1000 ? `${(outside / 1000).toFixed(1)} km` : `${Math.round(outside)} m`;
+    return fail(`You are ${far} away from ${area ? "today's class area" : `the ${room.name} area`} (your phone: ±${Math.round(accuracy)} m). `
+      + (outside >= 1000 ? 'If you are in class, turn on GPS / Precise Location, wait a few seconds and try again.' : 'Move inside the classroom and try again.'));
+  }
   Object.assign(ctx, { lat, lng, accuracy, distance });
   ctx.checks.location = true;
   return ctx;
@@ -323,6 +374,14 @@ route('POST', '/api/student/attendance', 'student', (req, body, user) => {
     status = 'FLAGGED'; flagReason = 'Device ID missing';
   }
   checks.device = status === 'PRESENT';
+  // 8. One face, one student: if this face is also enrolled on another account (from before duplicate
+  //    faces were refused at signup), the faculty decides
+  const twin = sameFace(body.faceEmbedding, user.id);
+  if (twin) {
+    status = 'FLAGGED';
+    otherId ??= twin.id;
+    flagReason = [flagReason, `Same face is also enrolled as ${twin.registerNo}`].filter(Boolean).join('; ');
+  }
   if (ctx.noWifi) {
     status = 'FLAGGED';
     flagReason = ['iPhone/web check-in: Wi-Fi not verified', flagReason].filter(Boolean).join('; ');
@@ -343,8 +402,21 @@ route('POST', '/api/student/attendance', 'student', (req, body, user) => {
 });
 
 // ------------------------------------------------------------------ faculty routes
+const GPS_SLACK_M = 25; // most a check-in may be outside the area because of GPS error
 function roomOut(r) {
-  return { id: r.id, name: r.name, lat: r.lat, lng: r.lng, radiusM: r.radius_m, maxAccuracyM: r.max_accuracy_m, bssids: JSON.parse(r.bssids || '[]') };
+  return { id: r.id, name: r.name, lat: r.lat, lng: r.lng, radiusM: r.radius_m, maxAccuracyM: r.max_accuracy_m, bssids: JSON.parse(r.bssids || '[]'),
+    wifiCheck: !!r.wifi_check, fence: r.fence ? JSON.parse(r.fence) : null };
+}
+
+// A drawn classroom area: { type: 'polygon', points: [[lat, lng], ...] }. null = use the circle. undefined = not sent (keep it).
+function fenceInput(fence, lat, lng) {
+  if (fence === undefined || fence === null) return fence;
+  const points = Array.isArray(fence?.points) ? fence.points.map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [NaN, NaN])) : [];
+  if (fence?.type !== 'polygon' || points.length < 3 || points.length > 40) throw bad('Draw the classroom area with 3 to 40 corners.');
+  if (points.some(([a, b]) => !Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180)) throw bad('A corner of the area is not a valid location.');
+  if (points.some(([a, b]) => sec.distanceMeters(a, b, lat, lng) > 2000)) throw bad('The area is too big: keep every corner within 2 km of the classroom.');
+  const round = (x) => Math.round(x * 1e7) / 1e7;
+  return { type: 'polygon', points: points.map(([a, b]) => [round(a), round(b)]) };
 }
 
 function roomInput(body) {
@@ -357,15 +429,50 @@ function roomInput(body) {
   if (!(maxAccuracyM >= 5 && maxAccuracyM <= 500)) throw bad('GPS accuracy limit must be between 5 and 500 metres.');
   const list = Array.isArray(body.bssids) ? body.bssids : [];
   const bssids = [...new Set(list.map(sec.normalizeBssid).filter((b) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/.test(b) && b !== '02:00:00:00:00:00'))];
-  return { name, lat, lng, radiusM, maxAccuracyM, bssids };
+  // Wi-Fi check: on only when asked for. Not sent (the Android app): off for a new classroom, unchanged on an edit
+  const wifiCheck = body.wifiCheck === undefined ? undefined : body.wifiCheck === true;
+  if (wifiCheck && !bssids.length) throw bad('Add at least one Wi-Fi ID, or turn the Wi-Fi check off.');
+  return { name, lat, lng, radiusM, maxAccuracyM, bssids, wifiCheck, fence: fenceInput(body.fence, lat, lng) };
 }
+const fenceText = (fence) => (fence ? JSON.stringify(fence) : null);
+
+// The area for one session: { lat, lng, radiusM, fence } (fence = a drawn area or null). null = use the classroom's area.
+function areaInput(a) {
+  if (a === undefined || a === null) return null;
+  const lat = Number(a.lat), lng = Number(a.lng), radiusM = Number(a.radiusM ?? 50);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) throw bad('Set the area for this session: tap "Use my location" or paste a map link.');
+  if (!(radiusM >= 5 && radiusM <= 1000)) throw bad('Radius must be between 5 and 1000 metres.');
+  return { lat, lng, radiusM, fence: fenceInput(a.fence, lat, lng) ?? null };
+}
+
+// A Google Maps link or coordinates -> { lat, lng }. Short links (maps.app.goo.gl) are opened on the server, Google hosts only.
+const MAP_HOSTS = new Set(['maps.app.goo.gl', 'goo.gl', 'www.google.com', 'google.com', 'maps.google.com', 'www.google.co.in', 'maps.google.co.in']);
+route('POST', '/api/faculty/map-link', 'faculty', async (req, body) => {
+  const text = str(body.text, 2000);
+  const direct = sec.coordsFromText(text);
+  if (direct) return direct;
+  let url;
+  try { url = new URL(text); } catch { throw bad('Paste a Google Maps link, or coordinates like 13.0201, 80.1053.'); }
+  for (let hop = 0; hop < 5; hop++) {
+    if (url.protocol !== 'https:' || !MAP_HOSTS.has(url.hostname)) throw bad('Only Google Maps links can be opened.');
+    const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Mozilla/5.0 (compatible; Presenz)' } }).catch(() => null);
+    if (!res) throw bad('Could not open the link. Copy the coordinates from Google Maps instead.');
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+    res.body?.cancel().catch(() => {});
+    if (!next) break;
+    url = new URL(next, url);
+    const found = sec.coordsFromText(url.href);
+    if (found) return found;
+  }
+  throw bad('No location found in this link. In Google Maps, press and hold the spot, then copy the numbers shown (like 13.0201, 80.1053).');
+});
 
 route('GET', '/api/faculty/classrooms', 'faculty', () => ({ classrooms: db.prepare('SELECT * FROM classrooms ORDER BY name').all().map(roomOut) }));
 
 route('POST', '/api/faculty/classrooms', 'faculty', (req, body, user) => {
   const r = roomInput(body);
-  const res = db.prepare('INSERT INTO classrooms (name, lat, lng, radius_m, max_accuracy_m, bssids, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), user.id);
+  const res = db.prepare('INSERT INTO classrooms (name, lat, lng, radius_m, max_accuracy_m, bssids, created_by, fence, wifi_check) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), user.id, fenceText(r.fence), r.wifiCheck ? 1 : 0);
   return { classroom: roomOut(db.prepare('SELECT * FROM classrooms WHERE id = ?').get(Number(res.lastInsertRowid))) };
 });
 
@@ -382,9 +489,15 @@ function assertOwnRoom(user, id) {
 route('PUT', '/api/faculty/classrooms/:id', 'faculty', (req, body, user, p) => {
   assertOwnRoom(user, Number(p.id));
   const r = roomInput(body);
-  const res = db.prepare('UPDATE classrooms SET name = ?, lat = ?, lng = ?, radius_m = ?, max_accuracy_m = ?, bssids = ? WHERE id = ?')
-    .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), Number(p.id));
+  // Apps that do not send "fence" (the Android app) keep the drawn area as it is
+  const res = r.fence === undefined
+    ? db.prepare('UPDATE classrooms SET name = ?, lat = ?, lng = ?, radius_m = ?, max_accuracy_m = ?, bssids = ? WHERE id = ?')
+      .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), Number(p.id))
+    : db.prepare('UPDATE classrooms SET name = ?, lat = ?, lng = ?, radius_m = ?, max_accuracy_m = ?, bssids = ?, fence = ? WHERE id = ?')
+      .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), fenceText(r.fence), Number(p.id));
   if (!res.changes) throw new HttpError(404, 'Classroom not found.');
+  if (r.wifiCheck !== undefined) db.prepare('UPDATE classrooms SET wifi_check = ? WHERE id = ?').run(r.wifiCheck ? 1 : 0, Number(p.id));
+  if (!r.bssids.length) db.prepare('UPDATE classrooms SET wifi_check = 0 WHERE id = ?').run(Number(p.id)); // nothing to check against
   return { classroom: roomOut(db.prepare('SELECT * FROM classrooms WHERE id = ?').get(Number(p.id))) };
 });
 
@@ -424,6 +537,7 @@ function sessionOut(s) {
     startedAt: localTime(s.started_at), endedAt: s.ended_at ? localTime(s.ended_at) : null,
     active: !s.ended_at && s.date === w.today && w.open,
     present: counts.present || 0, flagged: counts.flagged || 0, totalStudents: total,
+    area: s.area ? JSON.parse(s.area) : null, // null = the classroom's saved area
   };
 }
 
@@ -456,16 +570,21 @@ route('POST', '/api/faculty/sessions', 'faculty', (req, body, user) => {
   if (!w.open) throw new HttpError(409, `Sessions can be started only between ${w.start} and ${w.end}. Server time now: ${w.serverTime.slice(0, 5)}.`);
   const room = db.prepare('SELECT * FROM classrooms WHERE id = ?').get(Number(body.classroomId));
   if (!room) throw bad('Choose a classroom.');
-  if (JSON.parse(room.bssids || '[]').length === 0) throw bad('Add at least one classroom Wi-Fi access point before starting.');
+  if (room.wifi_check && JSON.parse(room.bssids || '[]').length === 0) throw bad('Add at least one classroom Wi-Fi access point before starting, or turn the Wi-Fi check off.');
   const section = facultySection(user) || upper(body.section, 20) || 'ALL';
+  const area = areaInput(body.area);
   const existing = db.prepare('SELECT * FROM sessions WHERE date = ? AND classroom_id = ? AND section = ? AND ended_at IS NULL').get(w.today, room.id, section);
   if (existing && existing.faculty_id !== user.id) {
     const owner = getUser(existing.faculty_id);
     throw new HttpError(409, `${owner ? owner.name : 'Another faculty member'} is already running a session for this classroom and section.`);
   }
-  if (existing) return { session: sessionOut(existing), resumed: true };
+  if (existing) {
+    if (body.area !== undefined) db.prepare('UPDATE sessions SET area = ? WHERE id = ?').run(area ? JSON.stringify(area) : null, existing.id); // the area can be set again
+    return { session: sessionOut(db.prepare('SELECT * FROM sessions WHERE id = ?').get(existing.id)), resumed: true };
+  }
   const id = crypto.randomBytes(9).toString('base64url');
-  db.prepare('INSERT INTO sessions (id, date, classroom_id, section, faculty_id, started_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, w.today, room.id, section, user.id, nowIso());
+  db.prepare('INSERT INTO sessions (id, date, classroom_id, section, faculty_id, started_at, area) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(id, w.today, room.id, section, user.id, nowIso(), area ? JSON.stringify(area) : null);
   return { session: sessionOut(db.prepare('SELECT * FROM sessions WHERE id = ?').get(id)), resumed: false };
 });
 
@@ -560,11 +679,20 @@ route('GET', '/api/faculty/students', 'faculty', (req, body, user, p, q) => {
   const section = scopeSection(user, q.get('section'));
   const wd = workingDaysBySection();
   const presentCounts = new Map(db.prepare("SELECT student_id, COUNT(*) AS n FROM attendance WHERE status = 'PRESENT' GROUP BY student_id").all().map((r) => [r.student_id, r.n]));
+  // Accounts that share one face (enrolled before duplicates were refused): the faculty can reset the wrong one
+  const faces = enrolledFaces();
+  const twins = new Map();
+  for (let i = 0; i < faces.length; i++) {
+    for (let j = i + 1; j < faces.length; j++) {
+      if (sec.cosine(faces[i].vec, faces[j].vec) < config.faceThreshold) continue;
+      for (const [a, b] of [[faces[i], faces[j]], [faces[j], faces[i]]]) twins.set(a.id, [...(twins.get(a.id) || []), b.registerNo]);
+    }
+  }
   const students = studentsIn(section).map((st) => {
     const from = signupDate(st);
     const days = new Set([...(wd.get(st.section) || []), ...(wd.get('ALL') || [])].filter((d) => d >= from)).size;
     const present = presentCounts.get(st.id) || 0;
-    return { id: st.id, name: st.name, registerNo: st.register_no, department: st.department, section: st.section, faceEnrolled: !!st.face_enc, present, workingDays: days, percent: days ? Math.round((present / days) * 1000) / 10 : 0 };
+    return { id: st.id, name: st.name, registerNo: st.register_no, department: st.department, section: st.section, faceEnrolled: !!st.face_enc, sameFaceAs: twins.get(st.id) || [], present, workingDays: days, percent: days ? Math.round((present / days) * 1000) / 10 : 0 };
   });
   return { section, students };
 });

@@ -20,7 +20,7 @@ const toHHMM = (min) => `${pad(Math.floor(((min + 1440) % 1440) / 60))}:${pad(((
 function startServer(port, env) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'att-'));
   const p = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: dir, FACULTY_SIGNUP_CODE: 'TEST-CODE', ...env },
+    env: { ...process.env, PORT: String(port), DATA_DIR: dir, FACULTY_SIGNUP_CODE: 'TEST-CODE', ALLOW_NO_WIFI: 'false', ...env }, // the tests set it themselves, whatever .env says
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   p.dataDir = dir;
@@ -95,6 +95,8 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     const T3 = r.data.token;
     r = await A('POST', '/api/auth/signup/student', { name: 'Dup', registerNo: '24CS0616', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [e3] });
     ok(r.status === 409, 'duplicate register number rejected');
+    r = await A('POST', '/api/auth/signup/student', { name: 'Copy', registerNo: '24CS0701', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [noisy(e2, 0.05, 21)] });
+    ok(r.status === 409 && /already registered to another student/.test(r.data.error), 'the same face cannot sign up for a second account');
     r = await A('POST', '/api/auth/login', { role: 'student', loginId: '24cs0616', password: 'bad' });
     ok(r.status === 401, 'wrong password rejected');
     r = await A('POST', '/api/auth/login', { role: 'student', loginId: '24cs0616', password: 'pass12', deviceHash: 'dev-1' });
@@ -117,7 +119,7 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     r = await A('GET', '/api/faculty/dashboard', null, F);
     ok(r.data.counts.students === 3, 'faculty without a section still sees all 3 students');
 
-    r = await A('POST', '/api/faculty/classrooms', { name: 'Room 301', lat: 13.0, lng: 80.0, radiusM: 40, maxAccuracyM: 50, bssids: ['AA:BB:CC:DD:EE:FF', '02:00:00:00:00:00', 'junk'] }, F);
+    r = await A('POST', '/api/faculty/classrooms', { name: 'Room 301', lat: 13.0, lng: 80.0, radiusM: 40, maxAccuracyM: 50, bssids: ['AA:BB:CC:DD:EE:FF', '02:00:00:00:00:00', 'junk'], wifiCheck: true }, F);
     ok(r.status === 200 && r.data.classroom.bssids.length === 1 && r.data.classroom.bssids[0] === 'aa:bb:cc:dd:ee:ff', 'classroom created, BSSIDs cleaned');
     const room = r.data.classroom;
 
@@ -198,6 +200,8 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     const otherId = (await A('GET', '/api/faculty/students', null, F)).data.students.find((s) => s.registerNo === '24CS0700').id;
     r = await A('POST', `/api/faculty/students/${otherId}/reset-face`, null, F);
     ok(r.data.ok, 'faculty reset a student face');
+    r = await A('POST', '/api/student/face', { faceEmbeddings: [noisy(e1, 0.05, 31)] }, T3);
+    ok(r.status === 409 && /already registered/.test(r.data.error), "a student cannot enrol another student's face");
     r = await A('POST', '/api/student/face', { faceEmbeddings: [e3] }, T3);
     ok(r.data.ok && r.data.user.faceEnrolled, 'student re-enrolled face');
 
@@ -269,6 +273,50 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     const qr3 = async () => (await D('GET', `/api/faculty/sessions/${sess3.id}/qr`, null, F3)).data.token;
     r = await D('POST', '/api/student/precheck', { ...web, lat: 14, qrToken: await qr3() }, W);
     ok(r.data.status === 'REJECTED' && /away/.test(r.data.reason), 'location is still checked');
+
+    console.log('Classroom area');
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 13.00045, lng: 80, qrToken: await qr3() }, W); // 50 m from the centre, radius 40, GPS ±12
+    ok(r.data.status === 'OK', 'GPS error is allowed for (10 m outside with ±12 m)');
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 13.0006, lng: 80, qrToken: await qr3() }, W); // 67 m from the centre
+    ok(r.data.status === 'REJECTED' && /away/.test(r.data.reason), 'more than the GPS error outside is rejected');
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 14, lng: 80, qrToken: await qr3() }, W);
+    ok(/km away/.test(r.data.reason) && /GPS/.test(r.data.reason), 'far away message is in km with a GPS tip: ' + r.data.reason);
+    const square = { type: 'polygon', points: [[13.001, 80.001], [13.001, 80.002], [13.002, 80.002], [13.002, 80.001]] };
+    const { fence: _f, id: _id, ...room3Fields } = room3;
+    r = await D('PUT', `/api/faculty/classrooms/${room3.id}`, { ...room3Fields, lat: 13.0015, lng: 80.0015, fence: { type: 'polygon', points: square.points.slice(0, 2) } }, F3);
+    ok(r.status === 400 && /3 to 40 corners/.test(r.data.error), 'an area needs at least 3 corners');
+    r = await D('PUT', `/api/faculty/classrooms/${room3.id}`, { ...room3Fields, lat: 13.0015, lng: 80.0015, fence: { type: 'polygon', points: [...square.points, [13.1, 80.1]] } }, F3);
+    ok(r.status === 400 && /too big/.test(r.data.error), 'an area cannot be huge');
+    r = await D('PUT', `/api/faculty/classrooms/${room3.id}`, { ...room3Fields, lat: 13.0015, lng: 80.0015, fence: square }, F3);
+    ok(r.status === 200 && r.data.classroom.fence?.points.length === 4, 'faculty can save a drawn area');
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 13.0015, lng: 80.0015, qrToken: await qr3() }, W);
+    ok(r.data.status === 'OK', 'inside the drawn area is accepted');
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 13.0001, lng: 80.0001, qrToken: await qr3() }, W);
+    ok(r.data.status === 'REJECTED' && /away/.test(r.data.reason), 'outside the drawn area is rejected, even near the old centre');
+    r = await D('PUT', `/api/faculty/classrooms/${room3.id}`, { ...room3Fields, lat: 13.0015, lng: 80.0015, name: 'Room 9b' }, F3);
+    ok(r.data.classroom.fence?.points.length === 4, 'an app that does not send the area keeps it');
+    r = await D('PUT', `/api/faculty/classrooms/${room3.id}`, { ...room3Fields, fence: null }, F3);
+    ok(r.data.classroom.fence === null, 'the area can be changed back to a circle');
+
+    console.log('Area set at the start of a session');
+    r = await D('POST', '/api/faculty/sessions', { classroomId: room3.id, section: 'L', area: { lat: 0, lng: 0, radiusM: 50 } }, F3);
+    ok(r.status === 400 && /Set the area/.test(r.data.error), 'a session area needs a real location');
+    r = await D('POST', '/api/faculty/sessions', { classroomId: room3.id, section: 'L', area: { lat: 12, lng: 79.2, radiusM: 50 } }, F3);
+    ok(r.data.session?.area?.lat === 12 && r.data.resumed === true, "faculty can set today's area where they are");
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 12.0002, lng: 79.2, qrToken: await qr3() }, W);
+    ok(r.data.status === 'OK', "a student in today's area is accepted (far from the saved classroom)");
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 13.0001, lng: 80.0001, qrToken: await qr3() }, W);
+    ok(r.data.status === 'REJECTED' && /today's class area/.test(r.data.reason), "the saved classroom area is not used then: " + r.data.reason);
+    r = await D('POST', '/api/faculty/sessions', { classroomId: room3.id, section: 'L', area: null }, F3);
+    ok(r.data.session?.area === null, 'faculty can go back to the saved classroom area');
+    r = await D('POST', '/api/faculty/map-link', { text: '11.967817, 79.206781' }, F3);
+    ok(r.data.lat === 11.967817 && r.data.lng === 79.206781, 'coordinates can be pasted');
+    r = await D('POST', '/api/faculty/map-link', { text: 'https://www.google.com/maps/place/College/@13.02,80.10,17z/data=!3m1!4b1!4m6!3m5!1s0x0:0x0!8m2!3d13.0201563!4d80.1053429' }, F3);
+    ok(r.data.lat === 13.0201563 && r.data.lng === 80.1053429, 'a Google Maps link gives the place pin');
+    r = await D('POST', '/api/faculty/map-link', { text: '13°01\'12.6"N 80°06\'19.2"E' }, F3);
+    ok(Math.abs(r.data.lat - 13.0201667) < 1e-6 && Math.abs(r.data.lng - 80.1053333) < 1e-6, 'degree-minute-second text works');
+    r = await D('POST', '/api/faculty/map-link', { text: 'https://example.com/maps' }, F3);
+    ok(r.status === 400 && /Only Google Maps/.test(r.data.error), 'other websites are never opened');
     r = await D('POST', '/api/student/precheck', { ...web, noWifi: false, bssid: '11:22:33:44:55:66', qrToken: await qr3() }, W);
     ok(r.data.status === 'REJECTED' && /Wi-Fi/.test(r.data.reason), 'a wrong Wi-Fi is still rejected');
     r = await D('POST', '/api/student/precheck', { ...web, qrToken: await qr3() }, W);
@@ -277,6 +325,37 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     ok(r.data.status === 'REJECTED' && /Face/.test(r.data.reason), 'face is still checked');
     r = await D('POST', '/api/student/attendance', { ...web, ticket: ticket3, faceEmbedding: e1, liveness: { passed: true } }, W);
     ok(r.data.status === 'FLAGGED' && /Wi-Fi not verified/.test(r.data.reason), 'accepted check-in waits for faculty review');
+
+    console.log('Wi-Fi check turned off');
+    const e7 = randomEmbedding(7), e8 = randomEmbedding(8);
+    const W7 = (await D('POST', '/api/auth/signup/student', { name: 'Seven', registerNo: '24CS0907', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [e7] })).data.token;
+    const { fence: _f2, id: _id2, ...room3Now } = (await D('GET', '/api/faculty/classrooms', null, F3)).data.classrooms.find((c) => c.id === room3.id);
+    r = await D('PUT', `/api/faculty/classrooms/${room3.id}`, { ...room3Now, wifiCheck: false }, F3);
+    ok(r.data.classroom.wifiCheck === false && r.data.classroom.bssids.length === 1, 'faculty can turn the Wi-Fi check off (Wi-Fi IDs are kept)');
+    r = await D('POST', '/api/student/precheck', { ...web, deviceHash: 'web-7', qrToken: await qr3() }, W7);
+    ok(r.data.status === 'OK' && r.data.checks.wifi === true, 'no Wi-Fi is fine when the check is off');
+    r = await D('POST', '/api/student/attendance', { ...web, deviceHash: 'web-7', ticket: r.data.ticket, faceEmbedding: noisy(e7, 0.05, 71), liveness: { passed: true } }, W7);
+    ok(r.data.status === 'PRESENT', 'web check-in is PRESENT straight away when the Wi-Fi check is off');
+    r = await D('POST', '/api/faculty/classrooms', { name: 'Open hall', lat: 13, lng: 80, bssids: [] }, F3);
+    ok(r.status === 200 && r.data.classroom.wifiCheck === false, 'a classroom needs no Wi-Fi IDs');
+    const hall = r.data.classroom;
+    r = await D('POST', '/api/faculty/sessions', { classroomId: hall.id, section: 'M' }, F3);
+    ok(r.status === 200, 'a session starts without Wi-Fi IDs');
+    r = await D('PUT', `/api/faculty/classrooms/${hall.id}`, { ...hall, fence: undefined, wifiCheck: true }, F3);
+    ok(r.status === 400 && /Wi-Fi ID/.test(r.data.error), 'the Wi-Fi check needs at least one Wi-Fi ID');
+
+    console.log('One face, one student');
+    const W8 = (await D('POST', '/api/auth/signup/student', { name: 'Eight', registerNo: '24CS0908', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [e8] })).data.token;
+    // A copy of a face from before duplicates were refused at signup
+    const { DatabaseSync } = require('node:sqlite');
+    const raw = new DatabaseSync(path.join(s3.dataDir, 'attendance.db'));
+    raw.prepare("UPDATE users SET face_enc = (SELECT face_enc FROM users WHERE register_no = '24CS0907') WHERE register_no = '24CS0908'").run();
+    raw.close();
+    const list3 = (await D('GET', '/api/faculty/students?section=ALL', null, F3)).data.students;
+    ok(list3.find((s) => s.registerNo === '24CS0908').sameFaceAs.includes('24CS0907') && list3.find((s) => s.registerNo === '24CS0900').sameFaceAs.length === 0, 'faculty see accounts that share one face');
+    r = await D('POST', '/api/student/precheck', { ...web, deviceHash: 'web-8', qrToken: await qr3() }, W8);
+    r = await D('POST', '/api/student/attendance', { ...web, deviceHash: 'web-8', ticket: r.data.ticket, faceEmbedding: noisy(e7, 0.05, 81), liveness: { passed: true } }, W8);
+    ok(r.data.status === 'FLAGGED' && /Same face is also enrolled as 24CS0907/.test(r.data.reason), 'a check-in with a shared face goes to faculty review');
 
     console.log('Window CLOSED server');
     r = await C('POST', '/api/auth/signup/faculty', { name: 'Dr X', email: 'x@cit.edu', department: 'CSE', password: 'secret1', facultyCode: 'TEST-CODE' });

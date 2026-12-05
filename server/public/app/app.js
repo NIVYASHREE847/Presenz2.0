@@ -1,7 +1,7 @@
 // Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
 import { scanQr, captureFace, prefetchModels } from './face.js';
 import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
-  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle } from './ui.js';
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly } from './ui.js';
 import { facultyLogin, facultyHome } from './faculty.js';
 
 // ---------- login and sign-up ----------
@@ -15,7 +15,7 @@ function login(message) {
     const r = await api('POST', '/api/auth/login', { role: 'student', ...v, deviceHash: deviceId() });
     session.save(r);
     await home();
-  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null);
+  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null, installCard());
 }
 function signup() {
   whenIdle(prefetchModels, 800); // start the download while the form is filled in
@@ -75,8 +75,8 @@ function faceScreen(title, needed, onDone, onBack, extra = null) {
 }
 
 // ---------- dashboard ----------
-async function home() {
-  const d = await api('GET', '/api/student/dashboard');
+async function home(fresh) {
+  const d = fresh || await api('GET', '/api/student/dashboard'); // [fresh]: data already fetched by a live update
   const { user, window: w, today, stats } = d;
   setTheme('student');
   const look = today.marked
@@ -86,14 +86,14 @@ async function home() {
   mark.disabled = today.marked || !w.open || !user.faceEnrolled || !d.webCheckin;
   const why = today.marked ? null : !user.faceEnrolled ? 'Enrol your face first.' : !d.webCheckin ? 'Web check-in is turned off by your college.' : null;
   const words = { PRESENT: ['Present', 'ok'], FLAGGED: ['In review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
-  show(
+  const gone = show(
     el('div', { class: 'hello' }, avatar(user.name), el('div', {}, p(greeting() + ',', 'soft'), el('h1', {}, `Hello, ${user.name}`))),
     p(`${user.registerNo} · ${user.department} · Section ${user.section}`, 'soft'),
     el('div', { class: 'card hero' },
       el('div', { class: 'status' }, el('span', { class: 'bubble big ' + look[0] }, icon(look[1])),
         el('div', {}, p(look[2], 'big ' + look[0]), p(`Window ${w.start} - ${w.end} · now ${w.serverTime.slice(0, 5)}`, 'soft'))),
       mark, why ? p(why, 'warn') : null,
-      d.webCheckin ? p('Web check-ins are reviewed by your faculty.', 'soft') : null),
+      today.marked ? null : p('You need: the QR code on the faculty screen, your location (GPS) and your face.', 'soft')),
     user.faceEnrolled ? null : button('Enrol my face', () => faceScreen('Face enrolment', 3, async (faceEmbeddings) => {
       await api('POST', '/api/student/face', { faceEmbeddings });
       toast('Face saved');
@@ -111,6 +111,31 @@ async function home() {
     button('Log out', () => { session.clear(); login(); }, 'plain', 'logout'),
   );
   if (user.faceEnrolled && w.open && !today.marked) whenIdle(prefetchModels, 2500); // get the face check ready for check-in
+  if (today.status === 'FLAGGED') watchReview(gone, (now) => quietly(() => home(now)));
+  // coming back to the app (or tab) shows the latest data
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    try {
+      const now = await api('GET', '/api/student/dashboard');
+      if (!gone.aborted) quietly(() => home(now));
+    } catch { /* the next refresh will try again */ }
+  }, { signal: gone });
+}
+
+// While a check-in waits for the faculty's decision, asks the server every few seconds and reports the decision at once.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function watchReview(stop, onDecided) {
+  while (!stop.aborted) {
+    await sleep(document.hidden ? 15_000 : 5_000);
+    if (stop.aborted) return;
+    try {
+      const now = await api('GET', '/api/student/dashboard');
+      if (stop.aborted || now.today.status === 'FLAGGED') continue;
+      if (now.today.status === 'PRESENT') { toast('Approved by your faculty: you are present'); haptic([30, 50, 30]); } else { toast('Your check-in was rejected by your faculty', 'bad'); haptic([20, 40, 20]); }
+      onDecided(now);
+      return;
+    } catch (e) { if (e.message === 'handled') return; } // no internet for a moment: try again
+  }
 }
 const goHome = () => open(home);
 
@@ -130,11 +155,17 @@ function result(title, kind, text) {
     }
   }
   haptic(kind === 'ok' ? [30, 50, 30] : kind === 'warn' ? 40 : [20, 40, 20]);
-  show(el('h1', {}, 'Mark attendance'), el('div', { class: 'card result' }, mark, p(title, 'big ' + kind), p(text, 'soft')), button('Done', goHome));
+  const waiting = kind === 'warn' ? p('This page updates by itself when your faculty decides.', 'soft center live-note') : null;
+  const gone = show(el('h1', {}, 'Mark attendance'), el('div', { class: 'card result' }, mark, p(title, 'big ' + kind), p(text, 'soft'), waiting), button('Done', goHome));
+  if (kind === 'warn') {
+    watchReview(gone, (now) => (now.today.status === 'PRESENT'
+      ? result('Approved by your faculty', 'ok', `You are marked present${now.today.time ? ` (checked in at ${now.today.time.slice(0, 5)})` : ''}.`)
+      : result('Rejected by your faculty', 'bad', 'Your check-in was not accepted. Talk to your faculty if this is wrong.')));
+  }
 }
 function checkIn() {
   cameraScreen('Scan classroom QR', 'qr', async (video, signal, say) => {
-    say('Getting your location...');
+    say('Finding your exact location (GPS)...');
     const evidence = { ...(await getLocation()), noWifi: true, isMock: false, deviceHash: deviceId() };
     if (signal.aborted) return;
     say("Scan the QR code on the faculty's screen");

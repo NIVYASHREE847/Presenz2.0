@@ -506,7 +506,7 @@ class ClassroomEditActivity : BaseActivity() {
             lat == null || lng == null -> return toast("Tap \"Use my current location\" first")
             radius == null -> return toast("Enter the radius")
             acc == null -> return toast("Enter the GPS error limit")
-            bssids.isEmpty() -> return toast("Add at least one Wi-Fi access point")
+            // Wi-Fi access points are optional (the Wi-Fi check is turned on or off in the web app)
         }
         val body = JSONObject().put("name", name).put("lat", lat).put("lng", lng)
             .put("radiusM", radius).put("maxAccuracyM", acc).put("bssids", JSONArray(bssids))

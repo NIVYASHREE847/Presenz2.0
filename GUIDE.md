@@ -32,7 +32,8 @@ Every check is real. The phone collects the evidence; the **server** decides. A 
 
 | Feature from the report | How it works in this build |
 |---|---|
-| Campus Wi-Fi verification | App reads the connected access point's BSSID; server checks it is in the classroom's list |
+| Campus Wi-Fi verification (optional) | Off by default for each classroom (weak college Wi-Fi): students need only GPS + face. When the faculty turns **Check Wi-Fi** on, the app reads the connected access point's BSSID and the server checks it is in the classroom's list |
+| One face, one account | A face already enrolled on another student account is refused at signup and face enrolment. Accounts that already share a face are marked "Same face" on the Students page, and their check-ins go to faculty review |
 | GPS geofence | Fresh high-accuracy fix; mock location rejected; server checks distance ≤ radius and accuracy ≤ limit |
 | Dynamic QR (15 s) | Server signs `sessionId + classroomId + 15-second window` with HMAC-SHA256; faculty phone fetches a new one every 15 s |
 | Face recognition + liveness | ML Kit face detection (blink + head turn in random order) + MobileFaceNet (TensorFlow Lite) 192-number face embedding; server compares with the enrolled template (encrypted, never a photo) |
@@ -72,7 +73,7 @@ SmartAttendance/
 │   ├── src/security.js       passwords, login tokens, QR signing, face encryption & matching
 │   ├── src/time.js           07:20–08:05 window on the server clock
 │   ├── src/xlsx.js           Excel file writer
-│   ├── test/e2e.js           automated test (74 checks)
+│   ├── test/e2e.js           automated test (103 checks)
 │   ├── .env.example          settings template
 │   └── package.json
 └── android/                  ← FRONTEND (Android Studio project, Kotlin)
@@ -125,7 +126,7 @@ Secrets (`JWT_SECRET`, `QR_SECRET`, `FACE_KEY`) can stay empty – they are gene
 npm test
 ```
 
-You should see `All 74 checks passed.` It checks wrong Wi-Fi, outside the geofence, fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
+You should see `All 103 checks passed.` It checks wrong Wi-Fi (and that Wi-Fi is not needed when the check is off), the same face on two accounts, outside the geofence (circle or drawn area, with an allowance for GPS error), fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
 
 ### 3.3 Start the server
 
@@ -341,4 +342,4 @@ The report says Firebase (Auth, Firestore, Cloud Functions). This build uses **y
 * **API:** see `server/README.md` (`/api/student/precheck`, `/api/student/attendance`, `/api/faculty/sessions/:id/qr`, `/api/faculty/export`, …).
 * **Export:** Excel `.xlsx` (sheet 1: P/A matrix with totals and %; sheet 2: detailed log with distance, BSSID and face score).
 * **Extra rules:** 07:20–08:05 server-time window and one attendance per student per day.
-* **Test evidence:** the output of `npm test` (74 automated checks) can go into Chapter 9 test cases.
+* **Test evidence:** the output of `npm test` (93 automated checks) can go into Chapter 9 test cases.

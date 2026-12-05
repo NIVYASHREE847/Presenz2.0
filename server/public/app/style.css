@@ -19,6 +19,8 @@ body.faculty { --brand: #0B8F6A; --brand2: #14B8A6; --bg: #F1FAF6; --shadow: 0 1
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* touch-action is not inherited, so every element gets it: no double-tap zoom anywhere (the map sets its own) */
+*, *::before, *::after { touch-action: manipulation; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; } /* no pinch or double-tap zoom */
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); overflow-x: hidden;
   font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif; transition: background-color .6s var(--ease); }
@@ -252,3 +254,49 @@ form p.bad:not(:empty), .card p.bad:not(:empty) { background: var(--bad-bg); pad
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
+
+/* classroom area map */
+.map-box { height: 320px; margin: 12px 0 8px; border-radius: 18px; overflow: hidden; border: 1px solid var(--line); background: #E5E7EB; z-index: 0; }
+.leaflet-container { font: inherit; }
+.leaflet-control-attribution { font-size: 11px; }
+.map-box .area { fill: var(--brand); fill-opacity: .18; stroke: var(--brand); stroke-width: 3; }
+.map-box .me-area { fill: #3B82F6; fill-opacity: .12; stroke: #3B82F6; stroke-width: 1; }
+.map-box .me-dot { fill: #3B82F6; fill-opacity: 1; stroke: #fff; stroke-width: 3; }
+.leaflet-marker-icon.handle { border-radius: 50%; background: #fff; border: 4px solid var(--brand); box-shadow: 0 4px 10px rgba(0, 0, 0, .35); }
+.leaflet-marker-icon.handle.centre { background: var(--brand); border-color: #fff; }
+.range-row label { display: flex; justify-content: space-between; }
+.range-row strong { color: var(--ink); }
+input[type="range"] { padding: 0; height: 32px; border: 0; background: transparent; accent-color: var(--brand); -webkit-appearance: auto; appearance: auto; box-shadow: none; }
+@media (prefers-color-scheme: dark) { .map-box .leaflet-tile-pane { filter: brightness(.75) contrast(1.1) saturate(.8); } }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.tools.three { grid-template-columns: 1.3fr 1fr 1fr; }
+.tools button { width: 100%; padding: 8px 6px; }
+.tools button { font-size: 14px; gap: 6px; }
+.link-row { display: flex; gap: 8px; } .link-row input { flex: 1; min-width: 0; } .link-row button { flex: none; }
+.live-note { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
+.live-note::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); color: var(--warn); animation: beat 1.6s ease-out infinite; }
+
+/* install help sheet */
+.sheet-back { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; background: rgba(8, 12, 28, .45); animation: fade-in .25s ease both; }
+.sheet-back.out { animation: fade-out .28s ease both; }
+.sheet-back.out .sheet { animation: sheet-down .28s var(--ease) both; }
+.sheet { width: 100%; max-width: 540px; max-height: 90vh; overflow: auto; padding: 10px 20px calc(16px + env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0;
+  background: var(--field); color: var(--ink); box-shadow: 0 -18px 40px -18px rgba(0, 0, 0, .45); animation: sheet-up .5s var(--spring) both; }
+.sheet .grip { width: 42px; height: 5px; margin: 0 auto 6px; border-radius: 3px; background: var(--field-line); }
+.sheet h2 { margin: 10px 0 2px; font-size: 22px; }
+.guide { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; gap: 14px; counter-reset: step; }
+.guide li { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center; counter-increment: step; animation: rise .45s var(--ease) both; animation-delay: calc(var(--i, 0) * 80ms + 150ms); }
+.guide .bubble { position: relative; }
+.guide .bubble::after { content: counter(step); position: absolute; top: -6px; left: -6px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 800; color: #fff; background: linear-gradient(135deg, var(--brand), var(--brand2)); }
+.icon.inline { width: 18px; height: 18px; vertical-align: -3px; }
+.hint-down { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin: 12px 4px 0; color: var(--link); font-weight: 650; font-size: 15px; }
+.hint-down .icon { animation: bob 1s ease-in-out infinite; }
+.pointer.up { position: fixed; top: calc(6px + env(safe-area-inset-top)); right: 22px; color: #fff; animation: bob-up 1s ease-in-out infinite; }
+.pointer.up .icon { width: 34px; height: 34px; stroke-width: 2.6; }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
+@keyframes sheet-down { to { transform: translateY(100%); } }
+@keyframes bob { 50% { transform: translateY(5px); } }
+@keyframes bob-up { 50% { transform: translateY(-6px); } }
