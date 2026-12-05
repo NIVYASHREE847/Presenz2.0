@@ -113,7 +113,7 @@ export function ring(percent, caption = '') {
 export function countUp(node, to, suffix = '') {
   const end = Number(to) || 0;
   const text = (n) => (Number.isInteger(end) ? Math.round(n) : n.toFixed(1)) + suffix;
-  if (calm.matches || end === 0) { node.textContent = text(end); return node; }
+  if (calm.matches || still || end === 0) { node.textContent = text(end); return node; }
   const t0 = performance.now();
   node.textContent = text(0);
   const step = (t) => {
@@ -161,7 +161,7 @@ export function roleSwitch(current, onSwitch) {
       if (box.dataset.role === role) return;
       box.dataset.role = role;
       haptic(10);
-      setTimeout(() => onSwitch(role), calm.matches ? 0 : 220); // let the pill slide first
+      setTimeout(() => onSwitch(role), calm.matches ? 0 : 150); // let the pill slide first
     } } }, icon(role), el('span', { class: 'label' }, text));
     b.setAttribute('aria-selected', String(role === current));
     box.append(b);
@@ -182,40 +182,78 @@ export function steps(now, total, text) {
 // ---------- changing the screen ----------
 let direction = 'in';
 let shown = 0;
+let still = false; // true while a page is drawn again with newer data: no animation, same scroll position
 export const goingBack = () => { direction = 'back'; };
 export function show(...nodes) {
   cancel.abort();
   cancel = new AbortController();
   const items = nodes.filter((n) => n !== null && n !== undefined && n !== false);
-  items.forEach((n, i) => n.style?.setProperty('--i', Math.min(i, 8)));
+  items.forEach((n, i) => n.style?.setProperty('--i', Math.min(i, 6)));
+  const y = window.scrollY;
   screen.replaceChildren(...items);
-  screen.className = '';
-  void screen.offsetWidth; // restart the entrance animation
-  screen.className = direction === 'back' ? 'enter-back' : 'enter';
+  if (still) {
+    screen.className = 'still';
+    window.scrollTo(0, y);
+  } else {
+    screen.className = '';
+    void screen.offsetWidth; // restart the entrance animation
+    screen.className = direction === 'back' ? 'enter-back' : 'enter';
+    window.scrollTo(0, 0);
+  }
   direction = 'in';
+  still = false;
   shown++;
-  window.scrollTo(0, 0);
   return cancel.signal;
 }
+export const whenIdle = (f, delay = 0) => setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(() => f(), { timeout: 3000 }) : f()), delay);
 function skeleton() {
   const bar = (cls) => el('div', { class: 'skeleton ' + cls });
   return [bar('title'), bar('line'), el('div', { class: 'card' }, bar('line'), bar('block')), el('div', { class: 'card' }, bar('line'), bar('line short'))];
 }
-/** Opens a page. A loading shimmer shows if it is slow; if it fails, a message with Try again shows. */
+let loadBar = null;
+function loading(on) {
+  loadBar ??= document.body.appendChild(el('div', { class: 'loadbar', ariaHidden: 'true' }));
+  document.body.classList.toggle('loading', on);
+}
+/**
+ * Opens a page. A page seen before opens at once with the data from last time, then is drawn again quietly
+ * if the server has newer data. A loading shimmer shows if a new page is slow; if it fails, Try again shows.
+ */
 export function open(page, ...args) {
   const before = shown;
   const way = direction;
+  const hits = [];
+  const draw = (fromMemory) => {
+    let result;
+    memoryHits = fromMemory ? hits : null; // the page asks for its data at once, so only its own requests see this
+    try { result = page(...args); } catch (e) { result = Promise.reject(e); } finally { memoryHits = null; }
+    return Promise.resolve(result);
+  };
+  loading(true);
   const timer = setTimeout(() => {
     if (shown !== before) return;
     show(...skeleton());
     direction = way; // the real page keeps the same slide direction
-  }, 250);
-  Promise.resolve().then(() => page(...args)).catch((e) => {
+  }, 160);
+  const done = () => { clearTimeout(timer); loading(false); };
+  draw(!page.live).then(async () => {
+    done();
+    if (!hits.length) return;
+    const drawn = shown;
+    const fresh = await Promise.all(hits.map((path) => request('GET', path).then((r) => r.text()).catch(() => null)));
+    let newer = false;
+    hits.forEach((path, i) => { if (fresh[i] !== null && fresh[i] !== memory.get(path)) { memory.set(path, fresh[i]); newer = true; } });
+    if (newer && shown === drawn) {
+      still = true;
+      draw(true).catch(() => {}).finally(() => { still = false; });
+    }
+  }, (e) => {
+    done();
     if (e.message === 'handled') return;
     direction = way;
     show(header('Something went wrong'), el('div', { class: 'card center' }, el('span', { class: 'bubble big bad' }, icon('wifi')), p(e.message, 'bad')),
       button('Try again', () => open(page, ...args), '', 'refresh'));
-  }).finally(() => clearTimeout(timer));
+  });
 }
 
 // ---------- small messages at the top ----------
@@ -231,11 +269,13 @@ export function toast(text, kind = '') {
 }
 
 // ---------- login state and server calls ----------
+const memory = new Map(); // server answers (GET path -> JSON text), so pages seen before open at once
+let memoryHits = null; // while a page opens from memory: the paths it took from memory
 export const session = {
   get token() { return localStorage.getItem('token'); },
   get role() { return localStorage.getItem('role') || 'student'; },
-  save(r) { localStorage.setItem('token', r.token); localStorage.setItem('role', r.user.role); },
-  clear() { localStorage.removeItem('token'); },
+  save(r) { memory.clear(); localStorage.setItem('token', r.token); localStorage.setItem('role', r.user.role); },
+  clear() { memory.clear(); localStorage.removeItem('token'); },
   onExpired: () => {}, // set by app.js: shows the login page
 };
 export function deviceId() {
@@ -262,7 +302,28 @@ async function request(method, path, body) {
   if (res.status === 401 && token) { session.clear(); session.onExpired(data.error); throw new Error('handled'); }
   throw Object.assign(new Error(data.error || `Server error (${res.status})`), { status: res.status });
 }
-export const api = async (method, path, body) => (await request(method, path, body)).json();
+export async function api(method, path, body) {
+  if (method !== 'GET') {
+    const answer = await (await request(method, path, body)).json();
+    memory.clear(); // something changed on the server
+    return answer;
+  }
+  if (memoryHits && memory.has(path)) {
+    memoryHits.push(path);
+    return JSON.parse(memory.get(path));
+  }
+  const text = await (await request(method, path)).text();
+  memory.set(path, text);
+  return JSON.parse(text);
+}
+/** Fetches pages' data in the background, so they open at once later. */
+export function prefetch(...paths) {
+  whenIdle(() => {
+    for (const path of paths) {
+      if (!memory.has(path)) request('GET', path).then((r) => r.text()).then((t) => memory.set(path, t)).catch(() => {});
+    }
+  }, 600);
+}
 export const download = (path) => request('GET', path);
 
 /** Runs an action with its button busy and shows any problem in [box]. */

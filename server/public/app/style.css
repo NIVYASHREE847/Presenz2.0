@@ -1,7 +1,7 @@
 /* Presenz web app. Students are blue, faculty are green. Light and dark mode. */
 :root {
   --brand: #2563EB; --brand2: #06B6D4; --ink: #0F172A; --soft: #64748B; --line: rgba(15, 23, 42, .08);
-  --bg: #F3F6FD; --card: rgba(255, 255, 255, .86); --field: #fff; --field-line: #CBD5E1;
+  --bg: #F3F6FD; --card: rgba(255, 255, 255, .94); --field: #fff; --field-line: #CBD5E1;
   --ok: #15803D; --ok-bg: #DCFCE7; --bad: #DC2626; --bad-bg: #FEE2E2; --warn: #B45309; --warn-bg: #FEF3C7;
   --radius: 22px; --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.34, 1.56, .64, 1);
   --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 12px 32px -14px rgba(37, 99, 235, .35);
@@ -11,7 +11,7 @@
 body { --link: var(--brand); }
 body.faculty { --brand: #0B8F6A; --brand2: #14B8A6; --bg: #F1FAF6; --shadow: 0 1px 2px rgba(15, 23, 42, .05), 0 12px 32px -14px rgba(11, 143, 106, .35); }
 @media (prefers-color-scheme: dark) {
-  :root { --ink: #E8ECF7; --soft: #94A3B8; --line: rgba(255, 255, 255, .09); --bg: #0B1020; --card: rgba(22, 28, 48, .82); --field: #111831; --field-line: #2B3656;
+  :root { --ink: #E8ECF7; --soft: #94A3B8; --line: rgba(255, 255, 255, .09); --bg: #0B1020; --card: rgba(22, 28, 48, .95); --field: #111831; --field-line: #2B3656;
     --ok: #4ADE80; --ok-bg: rgba(34, 197, 94, .16); --bad: #F87171; --bad-bg: rgba(239, 68, 68, .16); --warn: #FBBF24; --warn-bg: rgba(245, 158, 11, .16);
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 16px 40px -18px rgba(0, 0, 0, .7); }
   body.faculty { --bg: #08130F; }
@@ -22,12 +22,10 @@ body.faculty { --brand: #0B8F6A; --brand2: #14B8A6; --bg: #F1FAF6; --shadow: 0 1
 html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; } /* no pinch or double-tap zoom */
 body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); overflow-x: hidden;
   font: 17px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif; transition: background-color .6s var(--ease); }
-/* two soft coloured lights that drift slowly behind everything */
-body::before, body::after { content: ""; position: fixed; z-index: -1; width: 70vmax; height: 70vmax; border-radius: 50%; pointer-events: none;
-  filter: blur(70px); opacity: .22; transition: background-color .8s var(--ease); }
-body::before { top: -35vmax; left: -25vmax; background: var(--brand); animation: drift 18s ease-in-out infinite alternate; }
-body::after { bottom: -40vmax; right: -30vmax; background: var(--brand2); animation: drift 24s ease-in-out infinite alternate-reverse; }
-@keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.1); } }
+/* two soft coloured lights behind everything (gradients, not blur filters, so phones stay smooth) */
+body::before, body::after { content: ""; position: fixed; z-index: -1; width: 90vmax; height: 90vmax; pointer-events: none; opacity: .2; }
+body::before { top: -45vmax; left: -35vmax; background: radial-gradient(closest-side, var(--brand), transparent); }
+body::after { bottom: -50vmax; right: -40vmax; background: radial-gradient(closest-side, var(--brand2), transparent); }
 
 main { max-width: 540px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom)); }
 h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; margin: 10px 0 4px; }
@@ -39,13 +37,21 @@ p { margin: 6px 0; } .soft { color: var(--soft); font-size: 15px; } .center { te
 :focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 55%, transparent); outline-offset: 2px; }
 
 /* page entrance: each block rises in, one after another */
-.enter > *, .enter-back > * { animation: rise .55s var(--ease) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.enter > *, .enter-back > * { animation: rise .34s var(--ease) both; animation-delay: calc(var(--i, 0) * 28ms); }
 .enter-back > * { animation-name: from-left; }
-@keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.985); } }
-@keyframes from-left { from { opacity: 0; transform: translateX(-22px); } }
+@keyframes rise { from { opacity: 0; transform: translate3d(0, 10px, 0); } }
+@keyframes from-left { from { opacity: 0; transform: translate3d(-16px, 0, 0); } }
+/* drawn again with newer data: nothing moves */
+.still .ring .value, .still .avatar, .still .badge, .still .brand img, .still .item.new { animation: none; }
+/* thin bar at the top while a page loads */
+.loadbar { position: fixed; z-index: 60; top: 0; left: 0; right: 0; height: 3px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .2s; }
+body.loading .loadbar { opacity: 1; transition-delay: .08s; }
+.loadbar::before { content: ""; position: absolute; top: 0; bottom: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--brand2), var(--brand));
+  animation: sweep 1s ease-in-out infinite; }
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin: 14px 0; box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
+}
 
 /* buttons */
 button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin-top: 12px;

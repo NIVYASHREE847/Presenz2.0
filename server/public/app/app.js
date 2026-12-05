@@ -1,7 +1,7 @@
 // Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
-import { scanQr, captureFace, loadModels } from './face.js';
+import { scanQr, captureFace, prefetchModels } from './face.js';
 import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
-  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast } from './ui.js';
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle } from './ui.js';
 import { facultyLogin, facultyHome } from './faculty.js';
 
 // ---------- login and sign-up ----------
@@ -18,7 +18,7 @@ function login(message) {
   }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null);
 }
 function signup() {
-  loadModels().catch(() => {}); // start the download while the form is filled in
+  whenIdle(prefetchModels, 800); // start the download while the form is filled in
   form([header('Create account', login), steps(1, 2, 'your details')], [
     ['name', 'Full name', { autocapitalize: 'words', autocomplete: 'name' }],
     ['registerNo', 'Register number', { autocapitalize: 'characters' }],
@@ -77,7 +77,6 @@ function faceScreen(title, needed, onDone, onBack, extra = null) {
 // ---------- dashboard ----------
 async function home() {
   const d = await api('GET', '/api/student/dashboard');
-  loadModels().catch(() => {}); // get ready in the background
   const { user, window: w, today, stats } = d;
   setTheme('student');
   const look = today.marked
@@ -111,6 +110,7 @@ async function home() {
     button('Refresh', goHome, 'plain', 'refresh'),
     button('Log out', () => { session.clear(); login(); }, 'plain', 'logout'),
   );
+  if (user.faceEnrolled && w.open && !today.marked) whenIdle(prefetchModels, 2500); // get the face check ready for check-in
 }
 const goHome = () => open(home);
 

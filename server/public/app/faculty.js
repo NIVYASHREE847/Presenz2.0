@@ -1,7 +1,7 @@
 // Presenz faculty pages: dashboard, live QR session, classrooms, records, students, flagged check-ins, Excel export.
 // They work in any phone or computer browser (Android, iPhone, iPad, PC) and in the Presenz iPhone app.
 import { el, p, button, card, show, form, field, select, confirmButton, api, download, run, session, deviceId, open, getLocation,
-  icon, pill, ring, avatar, empty, tile, header, brand, roleSwitch, setTheme, greeting, prettyDate, countUp, toast, haptic, keepAwake, installCard, inIosApp } from './ui.js';
+  icon, pill, ring, avatar, empty, tile, header, brand, roleSwitch, setTheme, greeting, prettyDate, countUp, toast, haptic, keepAwake, installCard, inIosApp, prefetch } from './ui.js';
 
 const STATUS = { PRESENT: ['Present', 'ok'], FLAGGED: ['Review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
 const home = () => open(facultyHome);
@@ -83,6 +83,8 @@ export async function facultyHome() {
     button('Refresh', home, 'plain', 'refresh'),
     button('Log out', () => { session.clear(); facultyLogin(); }, 'plain', 'logout'),
   );
+  // fetch the other pages' data in the background, so they open at once
+  prefetch('/api/faculty/flags', '/api/faculty/sections', '/api/faculty/classrooms', '/api/faculty/attendance?section=ALL', '/api/faculty/students?section=ALL');
 }
 
 // ---------- session with live QR ----------
@@ -107,6 +109,7 @@ async function startPage() {
   }), '', 'play');
   show(header('Start session', home, 'A QR code appears. Show it to the class.'), card(...room.nodes, ...section.nodes, error, go));
 }
+livePage.live = true; // always fresh: never shown from memory
 async function livePage(id) {
   const { toCanvas } = await import('./vendor/qr.mjs');
   const first = await api('GET', `/api/faculty/sessions/${id}/live`);

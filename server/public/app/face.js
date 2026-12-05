@@ -85,17 +85,28 @@ async function download(url, onBytes) {
 
 const BIG_FILES = { wasm: ['vision/vision_wasm_internal.wasm', 14665716], task: ['models/face_landmarker.task', 3758596], net: ['models/MobileFaceNet.tflite', 5233396] };
 let loading = null;
+let downloading = null;
 /** How much of the face check has been downloaded, 0-100. */
 export const progress = { percent: 0 };
 
-/** Downloads the face models once. Called early so that they are ready when the camera opens. */
-export function loadModels() {
-  loading ??= (async () => {
+function downloadFiles() {
+  downloading ??= (async () => {
     const root = new URL('./vendor/', import.meta.url).pathname;
     const total = Object.values(BIG_FILES).reduce((s, [, size]) => s + size, 0);
     let bytes = 0;
     const count = (n) => { bytes += n; progress.percent = Math.min(99, Math.floor((bytes / total) * 100)); };
-    const [wasm, task, network] = await Promise.all(Object.values(BIG_FILES).map(([path]) => download(root + path, count)));
+    return Promise.all(Object.values(BIG_FILES).map(([path]) => download(root + path, count)));
+  })();
+  downloading.catch(() => { downloading = null; });
+  return downloading;
+}
+/** Only downloads the face check files, in the background. The heavy set-up waits for the camera, so pages stay smooth. */
+export function prefetchModels() { downloadFiles().catch(() => {}); }
+
+/** Downloads (if needed) and sets up the face models once. */
+export function loadModels() {
+  loading ??= (async () => {
+    const [wasm, task, network] = await downloadFiles();
     const wasmUrl = URL.createObjectURL(new Blob([wasm], { type: 'application/wasm' }));
     const [vision, litert] = await Promise.all([import('./vendor/vision/vision.mjs'), import('./vendor/litert/litert.mjs')]);
     const base = new URL('./vendor/', import.meta.url).pathname;
