@@ -60,6 +60,20 @@ function noisy(v, amt, seed) {
   return v.map((x, i) => x + n[i] * amt);
 }
 
+// All the XML inside an .xlsx file (a ZIP), to look for text in the report
+function xlsxText(buf) {
+  const zlib = require('node:zlib');
+  let out = '', i = 0;
+  while (i + 30 <= buf.length && buf.readUInt32LE(i) === 0x04034b50) {
+    const method = buf.readUInt16LE(i + 8), size = buf.readUInt32LE(i + 18), nameLen = buf.readUInt16LE(i + 26), extra = buf.readUInt16LE(i + 28);
+    const start = i + 30 + nameLen + extra;
+    const data = buf.subarray(start, start + size);
+    out += (method === 8 ? zlib.inflateRawSync(data) : data).toString('utf8');
+    i = start + size;
+  }
+  return out;
+}
+
 let passed = 0;
 function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + msg); }
 
@@ -356,6 +370,73 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     r = await D('POST', '/api/student/precheck', { ...web, deviceHash: 'web-8', qrToken: await qr3() }, W8);
     r = await D('POST', '/api/student/attendance', { ...web, deviceHash: 'web-8', ticket: r.data.ticket, faceEmbedding: noisy(e7, 0.05, 81), liveness: { passed: true } }, W8);
     ok(r.data.status === 'FLAGGED' && /Same face is also enrolled as 24CS0907/.test(r.data.reason), 'a check-in with a shared face goes to faculty review');
+
+    console.log('On duty (OD)');
+    const today3 = (await D('GET', '/api/health')).data.window.today;
+    const next = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+    const newStudent = async (reg, seed) => (await D('POST', '/api/auth/signup/student', { name: 'S' + reg.slice(-2), registerNo: reg, department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [randomEmbedding(seed)] })).data.token;
+    const W9 = await newStudent('24CS0909', 9), W10 = await newStudent('24CS0910', 10), W11 = await newStudent('24CS0911', 11);
+    r = await D('POST', '/api/student/od', { from: today3, to: today3, place: 'Anna University', purpose: 'Paper presentation' }, W9);
+    ok(r.status === 200 && r.data.request.status === 'PENDING' && r.data.request.place === 'Anna University', 'a student can ask for OD');
+    r = await D('POST', '/api/student/od', { from: today3, to: next(today3, 2), place: 'IIT Madras', purpose: 'Hackathon' }, W9);
+    ok(r.status === 409 && /already have an OD/.test(r.data.error), 'two ODs cannot share a day');
+    r = await D('POST', '/api/student/od', { from: today3, to: next(today3, 40), place: 'IIT Madras', purpose: 'Internship' }, W10);
+    ok(r.status === 400 && /31 days/.test(r.data.error), 'one OD is at most 31 days');
+    r = await D('GET', '/api/faculty/dashboard', null, F3);
+    ok(r.data.counts.pendingOd === 1, 'faculty dashboard counts OD requests waiting');
+    r = await D('GET', '/api/faculty/od', null, F3);
+    const odReq = r.data.requests.find((o) => o.registerNo === '24CS0909');
+    ok(odReq?.status === 'PENDING' && odReq.requestedBy === 'Student', 'faculty see the OD request');
+    r = await D('POST', `/api/faculty/od/${odReq.id}`, { decision: 'approve' }, F3);
+    ok(r.data.status === 'APPROVED', 'faculty approve the OD');
+    r = await D('GET', '/api/student/dashboard', null, W9);
+    ok(r.data.history[0]?.status === 'OD' && r.data.history[0].place === 'Anna University' && r.data.onDuty?.place === 'Anna University', 'the student sees "on duty" and where');
+    ok(r.data.stats.od === 1 && r.data.stats.attended === 1 && r.data.stats.percent === 100, 'an OD day counts as attended');
+    r = await D('DELETE', `/api/student/od/${odReq.id}`, null, W9);
+    ok(r.status === 404, 'an approved OD cannot be cancelled by the student');
+    r = await D('POST', '/api/faculty/od', { registerNos: '24CS0910, 24CS9999', from: today3, to: next(today3, 1), place: 'Sports ground', purpose: 'Zonal meet' }, F3);
+    ok(r.status === 400 && /24CS9999/.test(r.data.error) && /Nothing was saved/.test(r.data.error), 'a wrong register number saves nothing');
+    r = await D('POST', '/api/faculty/od', { registerNos: '24cs0910 24CS0909', from: today3, to: next(today3, 1), place: 'Sports ground', purpose: 'Zonal meet' }, F3);
+    ok(r.status === 409 && /24CS0909/.test(r.data.error), 'giving OD on days a student already has OD is refused');
+    r = await D('POST', '/api/faculty/od', { registerNos: '24cs0910', from: today3, to: next(today3, 1), place: 'Sports ground', purpose: 'Zonal meet' }, F3);
+    ok(r.data.ok && r.data.count === 1, 'faculty give OD to students by register number');
+    r = await D('GET', '/api/faculty/attendance?section=L', null, F3);
+    ok(r.data.od.length === 2 && r.data.od.some((s) => s.registerNo === '24CS0910' && s.place === 'Sports ground') && !r.data.absent.some((s) => s.registerNo === '24CS0909'), 'records list students on duty, not absent');
+    r = await D('POST', '/api/student/od', { from: next(today3, 5), to: next(today3, 5), place: 'Chennai', purpose: 'Workshop' }, W11);
+    r = await D('DELETE', `/api/student/od/${r.data.request.id}`, null, W11);
+    ok(r.data.ok, 'a student can cancel a request that is waiting');
+
+    console.log('Marked by faculty');
+    const list11 = (await D('GET', '/api/faculty/students?section=L', null, F3)).data.students;
+    const id11 = list11.find((s) => s.registerNo === '24CS0911').id;
+    r = await D('POST', '/api/faculty/attendance/manual', { studentId: id11, date: next(today3, -1) }, F3);
+    ok(r.status === 409 && /No session/.test(r.data.error), 'no manual mark on a day without a session');
+    r = await D('POST', '/api/faculty/attendance/manual', { studentId: id11, date: today3 }, F3);
+    ok(r.data.ok, 'faculty can mark a student present by hand');
+    r = await D('POST', '/api/faculty/attendance/manual', { studentId: id11, date: today3 }, F3);
+    ok(r.status === 409 && /already present/.test(r.data.error), 'not twice');
+    r = await D('GET', '/api/faculty/attendance?section=L', null, F3);
+    const manual = r.data.present.find((s) => s.registerNo === '24CS0911');
+    ok(manual?.manual === true && manual.markedBy === 'Dr Y', 'the record shows who marked it');
+    r = await D('DELETE', `/api/faculty/attendance/${manual.attendanceId}`, null, F3);
+    ok(r.data.ok, 'a mark made by hand can be undone');
+    const seven = (await D('GET', '/api/faculty/attendance?section=L', null, F3)).data.present.find((s) => s.registerNo === '24CS0907');
+    r = await D('DELETE', `/api/faculty/attendance/${seven.attendanceId}`, null, F3);
+    ok(r.status === 409, "a student's own check-in cannot be deleted");
+    r = await D('POST', '/api/faculty/attendance/manual', { studentId: id11, date: today3, note: 'Phone not working' }, F3);
+    ok(r.data.ok, 'marked again with a note');
+
+    console.log('Where the faculty started the session, and the Excel report');
+    r = await D('POST', '/api/faculty/sessions', { classroomId: hall.id, section: 'L', facultyAt: { lat: 13.0002, lng: 80.0001, accuracy: 9 } }, F3);
+    ok(r.status === 200 && r.data.session.startedBy === 'Dr Y', 'a session keeps who started it');
+    r = await D('GET', '/api/faculty/export?section=L', null, F3);
+    const xml = xlsxText(r.data);
+    if (process.env.REPORT_OUT) fs.writeFileSync(process.env.REPORT_OUT, r.data); // REPORT_OUT=file.xlsx keeps this report to look at
+    ok(['Summary', 'Day-wise', 'Check-ins', 'Sessions', 'On duty'].every((n) => xml.includes(`name="${n}"`)), 'the report has Summary, Day-wise, Check-ins, Sessions and On duty sheets');
+    ok(xml.includes('Dr Y') && xml.includes('Room 9') && xml.includes('Open hall'), 'the report names the faculty and the classroom of each QR');
+    ok(xml.includes('Anna University') && xml.includes('Academics') && xml.includes('OD approved by Dr Y'), 'the report says at academics or on duty, and where');
+    ok(xml.includes('HYPERLINK(&quot;https://www.google.com/maps?q=13.000200,80.000100') && xml.includes('Inside the area'), "the report has the faculty member's location as a map link");
+    ok(xml.includes('Marked by Dr Y') && xml.includes('Phone not working'), 'the report shows marks made by hand');
 
     console.log('Window CLOSED server');
     r = await C('POST', '/api/auth/signup/faculty', { name: 'Dr X', email: 'x@cit.edu', department: 'CSE', password: 'secret1', facultyCode: 'TEST-CODE' });

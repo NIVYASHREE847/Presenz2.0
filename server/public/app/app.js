@@ -1,7 +1,7 @@
 // Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
 import { scanQr, captureFace, prefetchModels } from './face.js';
 import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
-  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly } from './ui.js';
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run } from './ui.js';
 import { facultyLogin, facultyHome } from './faculty.js';
 
 // ---------- login and sign-up ----------
@@ -79,13 +79,14 @@ async function home(fresh) {
   const d = fresh || await api('GET', '/api/student/dashboard'); // [fresh]: data already fetched by a live update
   const { user, window: w, today, stats } = d;
   setTheme('student');
-  const look = today.marked
+  const look = today.marked && (today.status !== 'REJECTED' || !d.onDuty)
     ? { PRESENT: ['ok', 'check', `Present - marked at ${today.time.slice(0, 5)}`], FLAGGED: ['warn', 'clock', 'Waiting for faculty review'] }[today.status] || ['bad', 'x', 'Rejected by faculty']
-    : { OPEN: ['', 'qr', 'Not marked yet'], NOT_STARTED: ['', 'clock', `Opens at ${w.start}`] }[w.state] || ['bad', 'clock', 'Closed for today'];
+    : d.onDuty ? ['od', 'briefcase', `On duty today: ${d.onDuty.place}`]
+      : { OPEN: ['', 'qr', 'Not marked yet'], NOT_STARTED: ['', 'clock', `Opens at ${w.start}`] }[w.state] || ['bad', 'clock', 'Closed for today'];
   const mark = button('Mark attendance', checkIn, '', 'qr');
   mark.disabled = today.marked || !w.open || !user.faceEnrolled || !d.webCheckin;
   const why = today.marked ? null : !user.faceEnrolled ? 'Enrol your face first.' : !d.webCheckin ? 'Web check-in is turned off by your college.' : null;
-  const words = { PRESENT: ['Present', 'ok'], FLAGGED: ['In review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
+  const words = { PRESENT: ['Present', 'ok'], OD: ['On duty', 'od'], FLAGGED: ['In review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
   const gone = show(
     el('div', { class: 'hello' }, avatar(user.name), el('div', {}, p(greeting() + ',', 'soft'), el('h1', {}, `Hello, ${user.name}`))),
     p(`${user.registerNo} · ${user.department} · Section ${user.section}`, 'soft'),
@@ -93,18 +94,22 @@ async function home(fresh) {
       el('div', { class: 'status' }, el('span', { class: 'bubble big ' + look[0] }, icon(look[1])),
         el('div', {}, p(look[2], 'big ' + look[0]), p(`Window ${w.start} - ${w.end} · now ${w.serverTime.slice(0, 5)}`, 'soft'))),
       mark, why ? p(why, 'warn') : null,
-      today.marked ? null : p('You need: the QR code on the faculty screen, your location (GPS) and your face.', 'soft')),
+      today.marked ? null : p(d.onDuty ? 'Back in class? You can still mark attendance.' : 'You need: the QR code on the faculty screen, your location (GPS) and your face.', 'soft')),
     user.faceEnrolled ? null : button('Enrol my face', () => faceScreen('Face enrolment', 3, async (faceEmbeddings) => {
       await api('POST', '/api/student/face', { faceEmbeddings });
       toast('Face saved');
       await home();
     }, goHome), 'ghost', 'face'),
     card(el('div', { class: 'stats' }, ring(stats.percent, 'attendance'),
-      el('div', { class: 'numbers' }, p('Your attendance', 'soft'), p(`${stats.present} of ${stats.workingDays} days`, 'big'),
+      el('div', { class: 'numbers' }, p('Your attendance', 'soft'), p(`${stats.attended ?? stats.present} of ${stats.workingDays} days`, 'big'),
+        stats.od ? p(`${stats.present} in class + ${stats.od} on duty (OD)`, 'soft') : null,
         stats.workingDays ? pill(stats.percent >= 75 ? 'On track' : 'Below 75%', stats.percent >= 75 ? 'ok' : 'warn') : null))),
+    button('On duty (OD)', () => open(odPage), 'ghost', 'briefcase'),
     el('h2', {}, 'Recent days'),
     el('div', { class: 'card history' }, ...(d.history.length
-      ? d.history.map((h) => el('div', { class: 'row' }, el('span', {}, prettyDate(h.date)), pill(...words[h.status])))
+      ? d.history.map((h) => el('div', { class: 'row' },
+        el('span', {}, prettyDate(h.date), h.place ? el('small', {}, `${h.status === 'OD' ? 'At OD' : 'At academics'}: ${h.place}${h.time ? ' · ' + h.time.slice(0, 5) : ''}`) : null),
+        pill(...words[h.status])))
       : [empty('calendar', 'No sessions yet.')])),
     installCard(),
     button('Refresh', goHome, 'plain', 'refresh'),
@@ -138,6 +143,38 @@ async function watchReview(stop, onDecided) {
   }
 }
 const goHome = () => open(home);
+
+// ---------- on duty (OD) ----------
+// Away for college work (an event, a sports meet...)? Ask your faculty for OD. Approved OD days count as attended.
+const OD_WORDS = { PENDING: ['Waiting', 'warn'], APPROVED: ['Approved', 'od'], REJECTED: ['Rejected', 'bad'] };
+const localDate = () => { const n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+async function odPage() {
+  const { requests } = await api('GET', '/api/student/od');
+  const error = p('', 'bad');
+  const today = localDate();
+  const list = card(...(requests.length ? requests.map((r) => el('div', { class: 'item' },
+    el('div', { class: 'row' }, el('div', {}, el('strong', {}, r.from === r.to ? prettyDate(r.from) : `${prettyDate(r.from)} - ${prettyDate(r.to)} (${r.days} days)`),
+      p(`${r.place}${r.purpose ? ' · ' + r.purpose : ''}${r.decidedBy ? ` · ${r.status === 'APPROVED' ? 'approved' : 'rejected'} by ${r.decidedBy}` : r.requestedBy !== 'Student' ? ` · given by ${r.requestedBy}` : ''}`, 'soft')),
+    pill(...OD_WORDS[r.status])),
+    r.status === 'PENDING' ? el('div', { class: 'actions' }, confirmButton('Cancel request', 'Tap again to cancel', (b) => run(b, error, async () => {
+      await api('DELETE', `/api/student/od/${r.id}`);
+      toast('OD request cancelled', 'warn');
+      await odPage();
+    }), 'small ghost', 'x')) : null))
+    : [empty('briefcase', 'No OD requests yet.')]));
+  form([header('On duty (OD)', goHome, 'Away for college work (an event, a sports meet...)? Ask your faculty for OD. Approved OD days count as attended.')], [
+    ['from', 'From', { type: 'date', value: today }],
+    ['to', 'To', { type: 'date', value: today }],
+    ['place', 'Where will you be? (college, venue or city)', { autocapitalize: 'words', placeholder: 'Anna University, Chennai' }],
+    ['purpose', 'Purpose', { autocapitalize: 'sentences', placeholder: 'Paper presentation, sports meet...' }],
+  ], 'Send OD request', async (v) => {
+    if (v.from > v.to) throw new Error('The "To" date cannot be before the "From" date.');
+    await api('POST', '/api/student/od', v);
+    haptic(20);
+    toast('OD request sent to your faculty');
+    await odPage();
+  }, error, el('h2', {}, 'My OD requests'), list);
+}
 
 // ---------- check-in: location, QR, face ----------
 function result(title, kind, text) {

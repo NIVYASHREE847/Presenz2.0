@@ -135,7 +135,7 @@ class StudentHomeActivity : BaseActivity() {
             val status = h.str("status")
             addRow(list, prettyDate(h.str("date")),
                 if (h.str("time").isNotBlank()) "Marked at ${h.str("time").take(5)}" else null,
-                when (status) { "PRESENT" -> "PRESENT"; "FLAGGED" -> "REVIEW"; "REJECTED" -> "REJECTED"; else -> "ABSENT" },
+                when (status) { "PRESENT" -> "PRESENT"; "OD" -> "ON DUTY"; "FLAGGED" -> "REVIEW"; "REJECTED" -> "REJECTED"; else -> "ABSENT" },
                 statusColor(status))
         }
     }

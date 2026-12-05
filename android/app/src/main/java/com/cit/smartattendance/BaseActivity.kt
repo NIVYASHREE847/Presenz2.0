@@ -205,7 +205,7 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     fun statusColor(status: String): Int = when (status) {
-        "PRESENT" -> R.color.status_present
+        "PRESENT", "OD" -> R.color.status_present
         "FLAGGED" -> R.color.status_flagged
         "ABSENT", "REJECTED" -> R.color.status_absent
         else -> R.color.status_neutral

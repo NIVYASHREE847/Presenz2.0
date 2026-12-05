@@ -78,7 +78,24 @@ CREATE TABLE IF NOT EXISTS attempts (
   device_hash     TEXT
 );
 
+-- On duty (OD): a student away for college work (an event, a sports meet, a symposium...).
+-- Approved OD counts as attended on class days without a check-in.
+CREATE TABLE IF NOT EXISTS od_requests (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  from_date       TEXT NOT NULL,
+  to_date         TEXT NOT NULL,
+  place           TEXT NOT NULL,                -- where the student is (college, venue, city)
+  purpose         TEXT NOT NULL DEFAULT '',     -- why (event name, sports meet...)
+  status          TEXT NOT NULL CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+  requested_by    INTEGER NOT NULL,             -- the student, or the faculty member who gave the OD
+  requested_at    TEXT NOT NULL,
+  decided_by      INTEGER,
+  decided_at      TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_att_date ON attendance(date);
+CREATE INDEX IF NOT EXISTS idx_od_student ON od_requests(student_id, from_date);
 CREATE INDEX IF NOT EXISTS idx_att_device ON attendance(date, device_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);
 `);
@@ -91,6 +108,10 @@ for (const column of ['lat', 'lng', 'accuracy_m']) if (!hasColumn('attempts', co
 if (!hasColumn('sessions', 'area')) db.exec('ALTER TABLE sessions ADD COLUMN area TEXT'); // area set at the start of this session (JSON), or NULL = the classroom's area
 // 1 = students must be on one of the classroom's Wi-Fi access points. 0 (default) = Wi-Fi is not checked (GPS + face only)
 if (!hasColumn('classrooms', 'wifi_check')) db.exec('ALTER TABLE classrooms ADD COLUMN wifi_check INTEGER NOT NULL DEFAULT 0');
+// Where the faculty member's phone was when the session started (for the report), if it shared its location
+for (const column of ['faculty_lat', 'faculty_lng', 'faculty_accuracy_m']) if (!hasColumn('sessions', column)) db.exec(`ALTER TABLE sessions ADD COLUMN ${column} REAL`);
+// How attendance was marked: 'QR' = the student checked in (QR + location + face), 'MANUAL' = a faculty member marked it (reviewed_by)
+if (!hasColumn('attendance', 'method')) db.exec("ALTER TABLE attendance ADD COLUMN method TEXT NOT NULL DEFAULT 'QR'");
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'token_version')) {
   db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 }

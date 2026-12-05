@@ -38,7 +38,8 @@ Every check is real. The phone collects the evidence; the **server** decides. A 
 | Dynamic QR (15 s) | Server signs `sessionId + classroomId + 15-second window` with HMAC-SHA256; faculty phone fetches a new one every 15 s |
 | Face recognition + liveness | ML Kit face detection (blink + head turn in random order) + MobileFaceNet (TensorFlow Lite) 192-number face embedding; server compares with the enrolled template (encrypted, never a photo) |
 | Single-device monitoring | A phone already used by another student today → attendance is **FLAGGED** for faculty review |
-| Faculty dashboard | Live QR, live list, records by date, students %, flagged review, Excel export |
+| Faculty dashboard | Live QR, live list, records by date (mark present by hand, give OD), students %, flagged review, OD requests, Excel export |
+| On duty (OD) | Students ask for OD (dates, where, purpose); faculty approve it, or give OD to several students at once. Approved OD days count as attended, and the report shows "At OD" and where |
 | Time rule | Sessions can be started and attendance marked **only 07:20–08:05** (server time, Asia/Kolkata) |
 | One per day | Database constraint `UNIQUE(student_id, date)` |
 | One-time login | Login token saved on the phone (valid 365 days); app opens straight to the right dashboard |
@@ -126,7 +127,7 @@ Secrets (`JWT_SECRET`, `QR_SECRET`, `FACE_KEY`) can stay empty – they are gene
 npm test
 ```
 
-You should see `All 103 checks passed.` It checks wrong Wi-Fi (and that Wi-Fi is not needed when the check is off), the same face on two accounts, outside the geofence (circle or drawn area, with an allowance for GPS error), fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
+You should see `All 130 checks passed.` It checks OD requests and approvals, attendance marked by hand, the Excel report's sheets, wrong Wi-Fi (and that Wi-Fi is not needed when the check is off), the same face on two accounts, outside the geofence (circle or drawn area, with an allowance for GPS error), fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
 
 ### 3.3 Start the server
 
@@ -340,6 +341,6 @@ The report says Firebase (Auth, Firestore, Cloud Functions). This build uses **y
 
 * **Database:** SQLite tables `users, classrooms, sessions, attendance (UNIQUE student+date), attempts (audit log)`.
 * **API:** see `server/README.md` (`/api/student/precheck`, `/api/student/attendance`, `/api/faculty/sessions/:id/qr`, `/api/faculty/export`, …).
-* **Export:** Excel `.xlsx` (sheet 1: P/A matrix with totals and %; sheet 2: detailed log with distance, BSSID and face score).
+* **Export:** Excel `.xlsx` with 5 sheets. **Summary**: P / OD / A / F for each class day, with present, OD, attended, working days and % (below 75% in red). **Day-wise**: for each student and class day, the status, "Academics" or "OD", where (the classroom, or the OD place), check-in time, the classroom of the QR, who ran the session and its time, and how it was marked. **Check-ins**: every record with the student's location as a Google Maps link, distance, inside the area or not, GPS accuracy, Wi-Fi and face score. **Sessions**: who started each session, start and end time, the class area, and where the faculty member's phone was at the start (map link and distance from the class area). **On duty**: every OD with dates, place, purpose and who approved it.
 * **Extra rules:** 07:20–08:05 server-time window and one attendance per student per day.
 * **Test evidence:** the output of `npm test` (93 automated checks) can go into Chapter 9 test cases.

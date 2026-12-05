@@ -1,9 +1,12 @@
-// Presenz faculty pages: dashboard, live QR session, classrooms, records, students, flagged check-ins, Excel export.
+// Presenz faculty pages: dashboard, live QR session, classrooms, records, students, flagged check-ins, on duty (OD), Excel export.
 // They work in any phone or computer browser (Android, iPhone, iPad, PC) and in the Presenz iPhone app.
 import { el, p, button, card, show, form, field, select, confirmButton, api, download, run, session, deviceId, open, getLocation,
   icon, pill, ring, avatar, empty, tile, header, brand, roleSwitch, setTheme, greeting, prettyDate, countUp, toast, haptic, keepAwake, installCard, inIosApp, prefetch } from './ui.js';
 
-const STATUS = { PRESENT: ['Present', 'ok'], FLAGGED: ['Review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
+const STATUS = { PRESENT: ['Present', 'ok'], OD: ['On duty', 'od'], FLAGGED: ['Review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
+const OD_STATUS = { PENDING: ['Waiting', 'warn'], APPROVED: ['Approved', 'od'], REJECTED: ['Rejected', 'bad'] };
+/** "Fri 5 Dec" or "Fri 5 Dec - Sat 6 Dec (2 days)" */
+const dates = (o) => (o.from === o.to ? prettyDate(o.from) : `${prettyDate(o.from)} - ${prettyDate(o.to)} (${o.days} days)`);
 const home = () => open(facultyHome);
 const small = (text, click, cls = '', iconName = '') => button(text, click, 'small ' + cls, iconName);
 /** One list row: avatar and text on the left, status on the right, buttons below. */
@@ -72,9 +75,10 @@ export async function facultyHome() {
       s.active ? ['LIVE', 'ok'] : ['Ended', ''], small('Open', () => open(livePage, s.id), s.active ? '' : 'ghost', s.active ? 'qr' : 'next'))))] : []),
     card(el('div', { class: 'stats' }, ring(percent, 'today'),
       el('div', { class: 'numbers' }, p('Present today', 'soft'), el('div', { class: 'stat-big' }, countUp(el('span'), counts.presentToday), el('span', { class: 'soft' }, ` / ${counts.students}`)),
-        p(`${counts.presentToday} of ${counts.students} students present today`, 'soft')))),
+        p(`${counts.presentToday} of ${counts.students} students present today${counts.odToday ? ` · ${counts.odToday} on duty (OD)` : ''}`, 'soft')))),
     el('div', { class: 'tiles' },
       tile('flag', 'Flagged for review', counts.pendingFlags ? `${counts.pendingFlags} waiting` : 'All clear', () => open(flagsPage), counts.pendingFlags),
+      tile('briefcase', 'On duty (OD)', counts.pendingOd ? `${counts.pendingOd} to approve` : `${counts.odToday} on duty today`, () => open(odPage), counts.pendingOd),
       tile('calendar', 'Attendance records', 'By date', () => open(recordsPage)),
       tile('users', 'Students', 'Percent and face', () => open(studentsPage)),
       tile('door', 'Classrooms', `${counts.classrooms} saved`, () => open(roomsPage)),
@@ -84,7 +88,7 @@ export async function facultyHome() {
     button('Log out', () => { session.clear(); facultyLogin(); }, 'plain', 'logout'),
   );
   // fetch the other pages' data in the background, so they open at once
-  prefetch('/api/faculty/flags', '/api/faculty/sections', '/api/faculty/classrooms', '/api/faculty/attendance?section=ALL', '/api/faculty/students?section=ALL');
+  prefetch('/api/faculty/flags', '/api/faculty/od', '/api/faculty/sections', '/api/faculty/classrooms', '/api/faculty/attendance?section=ALL', '/api/faculty/students?section=ALL');
 }
 
 // ---------- session with live QR ----------
@@ -130,8 +134,9 @@ async function startPage() {
     b.dataset.k = k;
     tabs.append(b);
   }
+  let me = null; // this phone's best position so far, saved with the session for the report
   const go = button('Start', () => run(go, error, async () => {
-    const body = { classroomId: Number(room.value), section: section.value, area: choice === 'here' ? here.value() : null };
+    const body = { classroomId: Number(room.value), section: section.value, area: choice === 'here' ? here.value() : null, facultyAt: me };
     const r = await api('POST', '/api/faculty/sessions', body);
     haptic(30);
     await livePage(r.session.id);
@@ -139,8 +144,16 @@ async function startPage() {
   const gone = show(header('Start session', home, 'A QR code appears. Show it to the class.'),
     card(...room.nodes, ...section.nodes),
     card(el('div', { class: 'status' }, el('span', { class: 'bubble' }, icon('pin')), p('Where is the class?', 'big')), tabs, savedNote, hereBox),
-    error, go);
+    error, go, p('Your location is saved with the session, for the attendance report.', 'soft center'));
   gone.addEventListener('abort', () => stop.abort());
+  // Never holds up the start: whatever position the phone has found by then is sent
+  if (navigator.geolocation) {
+    const watch = navigator.geolocation.watchPosition((pos) => {
+      const c = pos.coords;
+      if (!me || c.accuracy < me.accuracy) me = { lat: c.latitude, lng: c.longitude, accuracy: c.accuracy };
+    }, () => {}, { enableHighAccuracy: true, maximumAge: 30_000, timeout: 30_000 });
+    gone.addEventListener('abort', () => navigator.geolocation.clearWatch(watch));
+  }
   describe();
   pick(choice);
 }
@@ -340,22 +353,100 @@ async function flagsPage() {
 // ---------- records ----------
 async function recordsPage(date = '', section = 'ALL', tab = 'present') {
   const [d, items] = await Promise.all([api('GET', `/api/faculty/attendance?section=${encodeURIComponent(section)}${date ? '&date=' + date : ''}`), sectionItems()]);
-  const lists = { present: d.present, absent: d.absent, review: [...d.flagged, ...d.rejected] };
-  const kind = (s) => (d.present.includes(s) ? 'PRESENT' : d.flagged.includes(s) ? 'FLAGGED' : d.rejected.includes(s) ? 'REJECTED' : 'ABSENT');
+  const od = d.od || [];
+  const lists = { present: d.present, od, absent: d.absent, review: [...d.flagged, ...d.rejected] };
+  const kind = (s) => (d.present.includes(s) ? 'PRESENT' : od.includes(s) ? 'OD' : d.flagged.includes(s) ? 'FLAGGED' : d.rejected.includes(s) ? 'REJECTED' : 'ABSENT');
   const error = p('', 'bad');
   const reload = (changes = {}) => open(recordsPage, changes.date ?? d.date, changes.section ?? section, changes.tab ?? tab);
+  const again = () => recordsPage(d.date, section, tab);
   const [dateL, dateI] = field('date', 'Date', { type: 'date', value: d.date, on: { change: (e) => { if (e.target.value) reload({ date: e.target.value }); } } });
   const pick = select('section', 'Section', items, section, (v) => reload({ section: v }));
+  // A student who could not check in (phone not working...) can be marked by hand; the report shows who did it
+  const markPresent = (s) => confirmButton('Mark present', 'Tap again to mark present', (b) => run(b, error, async () => {
+    await api('POST', '/api/faculty/attendance/manual', { studentId: s.id, date: d.date });
+    haptic(20);
+    toast(`${s.name} marked present`);
+    await slideAway(b.closest('.item'), again);
+  }), 'small', 'check');
+  const giveOd = (s) => small('Give OD', () => open(giveOdPage, { registerNos: s.registerNo, from: d.date, to: d.date }), 'ghost', 'briefcase');
+  const undo = (s) => confirmButton('Undo', 'Tap again to undo', (b) => run(b, error, async () => {
+    await api('DELETE', `/api/faculty/attendance/${s.attendanceId}`);
+    toast(`Mark removed for ${s.name}`, 'warn');
+    await slideAway(b.closest('.item'), again);
+  }), 'small ghost', 'x');
+  const detail = (s) => {
+    const k = kind(s);
+    if (k === 'OD') return `At OD: ${s.place}${s.purpose ? ' · ' + s.purpose : ''}`;
+    const when = k === 'PRESENT' && s.manual ? `marked by ${s.markedBy || 'faculty'}` : [s.room && `in ${s.room}`, s.time && `at ${at(s.time)}`].filter(Boolean).join(' ');
+    return [`${s.registerNo} · Section ${s.section}`, when, k !== 'PRESENT' || !s.manual ? s.reason : ''].filter(Boolean).join(' · ');
+  };
+  const actions = (s) => {
+    const k = kind(s);
+    if (k === 'FLAGGED') return decisionButtons(s.attendanceId, error, again);
+    if (k === 'PRESENT') return s.manual ? [undo(s)] : [];
+    if (k === 'ABSENT' || k === 'REJECTED') return [markPresent(s), ...(k === 'ABSENT' ? [giveOd(s)] : [])];
+    return [];
+  };
   show(header('Attendance records', home, prettyDate(d.date)), card(dateL, dateI, ...pick.nodes),
-    el('div', { class: 'tabs', role: 'tablist' }, ...[['present', 'Present'], ['absent', 'Absent'], ['review', 'Review']].map(([k, text]) => {
+    el('div', { class: 'tabs four', role: 'tablist' }, ...[['present', 'Present'], ['od', 'OD'], ['absent', 'Absent'], ['review', 'Review']].map(([k, text]) => {
       const b = small(`${text} (${lists[k].length})`, () => reload({ tab: k }), k === tab ? '' : 'off');
       b.setAttribute('aria-pressed', String(k === tab));
       return b;
     })),
     d.sessionHeld ? null : p('No session was held on this date.', 'warn'), error,
-    listCard(lists[tab].map((s) => row(s.name, `${s.registerNo} · Section ${s.section}${s.time ? ' · ' + at(s.time) : ''}${s.reason ? ' · ' + s.reason : ''}`, STATUS[kind(s)],
-      ...(kind(s) === 'FLAGGED' ? decisionButtons(s.attendanceId, error, () => recordsPage(d.date, section, tab)) : []))), 'users', 'No students in this list.'));
+    listCard(lists[tab].map((s) => row(s.name, detail(s), STATUS[kind(s)], ...actions(s))), 'users', 'No students in this list.'),
+    tab === 'absent' && lists.absent.length ? p('Mark present: for a student you saw in class who could not check in. Give OD: for a student away on college work.', 'soft') : null);
 }
+
+// ---------- on duty (OD) ----------
+async function odPage(tab = 'PENDING') {
+  const { requests } = await api('GET', '/api/faculty/od');
+  const lists = { PENDING: [], APPROVED: [], REJECTED: [] };
+  for (const r of requests) lists[r.status].push(r);
+  const error = p('', 'bad');
+  const again = () => odPage(tab);
+  const decide = (r, decision) => (e) => {
+    const item = e.currentTarget.closest('.item');
+    return run(e.currentTarget, error, async () => {
+      await api('POST', `/api/faculty/od/${r.id}`, { decision });
+      haptic(20);
+      toast(decision === 'approve' ? `OD approved for ${r.name}` : `OD rejected for ${r.name}`, decision === 'approve' ? '' : 'warn');
+      await slideAway(item, again);
+    });
+  };
+  const actions = (r) => (r.status === 'PENDING' ? [small('Approve', decide(r, 'approve'), '', 'check'), small('Reject', decide(r, 'reject'), 'danger', 'x')]
+    : r.status === 'APPROVED' ? [confirmButton('Cancel OD', 'Tap again to cancel the OD', (b) => decide(r, 'reject')({ currentTarget: b }), 'small danger', 'x')]
+      : [small('Approve', decide(r, 'approve'), 'ghost', 'check')]);
+  show(header('On duty (OD)', home, 'Approved OD days count as attended. The Excel report shows where each student was.'),
+    button('Give OD to students', () => open(giveOdPage), '', 'plus'),
+    el('div', { class: 'tabs', role: 'tablist' }, ...[['PENDING', 'To approve'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected']].map(([k, text]) => {
+      const b = small(`${text} (${lists[k].length})`, () => open(odPage, k), k === tab ? '' : 'off');
+      b.setAttribute('aria-pressed', String(k === tab));
+      return b;
+    })),
+    error,
+    listCard(lists[tab].map((r) => row(`${r.name} (${r.registerNo})`,
+      `${dates(r)} · ${r.place}${r.purpose ? ' · ' + r.purpose : ''} · Section ${r.section} · ${r.requestedBy === 'Student' ? 'asked by the student' : 'given by ' + r.requestedBy}${r.decidedBy && r.requestedBy === 'Student' ? ' · decided by ' + r.decidedBy : ''}`,
+      OD_STATUS[r.status], ...actions(r))), 'briefcase', tab === 'PENDING' ? 'No OD requests to approve.' : 'Nothing here yet.'));
+}
+function giveOdPage(fill = {}) {
+  const today = localDate();
+  form([header('Give OD', () => open(odPage), 'For students away on college work: events, sports, symposiums. Approved at once.')], [
+    ['registerNos', 'Register numbers (one or more, separated by commas)', { autocapitalize: 'characters', autocomplete: 'off', spellcheck: false, value: fill.registerNos ?? '', placeholder: '24CS0616, 24CS0697' }],
+    ['from', 'From', { type: 'date', value: fill.from ?? today }],
+    ['to', 'To', { type: 'date', value: fill.to ?? fill.from ?? today }],
+    ['place', 'Where (college, venue or city)', { autocapitalize: 'words', placeholder: 'Anna University, Chennai' }],
+    ['purpose', 'Purpose', { autocapitalize: 'sentences', required: false, placeholder: 'Symposium, sports meet...' }],
+  ], 'Give OD', async (v) => {
+    if (v.from && v.to && v.from > v.to) throw new Error('The "To" date cannot be before the "From" date.');
+    const r = await api('POST', '/api/faculty/od', v);
+    haptic(20);
+    toast(`OD given to ${r.count} student${r.count === 1 ? '' : 's'}`);
+    await odPage('APPROVED');
+  });
+}
+/** Today on this phone, as YYYY-MM-DD */
+const localDate = () => { const n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 
 // ---------- students ----------
 async function studentsPage(section = 'ALL') {
@@ -363,7 +454,7 @@ async function studentsPage(section = 'ALL') {
   const error = p('', 'bad');
   const pick = select('section', 'Section', items, section, (v) => open(studentsPage, v));
   show(header('Students', home, `${students.length} student${students.length === 1 ? '' : 's'}`), card(...pick.nodes), error,
-    listCard(students.map((s) => row(s.name, `${s.registerNo} · Section ${s.section} · present ${s.present} of ${s.workingDays} days${s.faceEnrolled ? '' : ' · face not enrolled'}${s.sameFaceAs?.length ? ` · same face as ${s.sameFaceAs.join(', ')}: reset the wrong one` : ''}`,
+    listCard(students.map((s) => row(s.name, `${s.registerNo} · Section ${s.section} · attended ${s.attended ?? s.present} of ${s.workingDays} days${s.od ? ` (${s.od} OD)` : ''}${s.faceEnrolled ? '' : ' · face not enrolled'}${s.sameFaceAs?.length ? ` · same face as ${s.sameFaceAs.join(', ')}: reset the wrong one` : ''}`,
       s.sameFaceAs?.length ? ['Same face', 'bad'] : [`${s.percent}%`, !s.workingDays ? '' : s.percent >= 75 ? 'ok' : s.percent >= 60 ? 'warn' : 'bad'],
       ...(s.faceEnrolled ? [confirmButton('Reset face', 'Tap again to reset', (b) => run(b, error, async () => {
         await api('POST', `/api/faculty/students/${s.id}/reset-face`);
