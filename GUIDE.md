@@ -72,7 +72,7 @@ SmartAttendance/
 │   ├── src/security.js       passwords, login tokens, QR signing, face encryption & matching
 │   ├── src/time.js           07:20–08:05 window on the server clock
 │   ├── src/xlsx.js           Excel file writer
-│   ├── test/e2e.js           automated test (42 checks)
+│   ├── test/e2e.js           automated test (74 checks)
 │   ├── .env.example          settings template
 │   └── package.json
 └── android/                  ← FRONTEND (Android Studio project, Kotlin)
@@ -109,11 +109,13 @@ copy .env.example .env      # Windows
 Open `.env` and set at least:
 
 ```ini
-FACULTY_SIGNUP_CODE=CIT-FACULTY-2026     # change this; faculty need it to sign up
+FACULTY_SIGNUP_CODE=your-own-private-code   # faculty need it to sign up
 TIME_ZONE=Asia/Kolkata
 WINDOW_START=07:20
 WINDOW_END=08:05
 ```
+
+If `FACULTY_SIGNUP_CODE` is empty, a random code is generated and saved in `data/secrets.json`. The old example code `CIT-FACULTY-2026` is no longer accepted.
 
 Secrets (`JWT_SECRET`, `QR_SECRET`, `FACE_KEY`) can stay empty – they are generated once and saved in `data/secrets.json`.
 
@@ -123,7 +125,7 @@ Secrets (`JWT_SECRET`, `QR_SECRET`, `FACE_KEY`) can stay empty – they are gene
 npm test
 ```
 
-You should see `All 42 checks passed.` It checks wrong Wi-Fi, outside the geofence, fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
+You should see `All 74 checks passed.` It checks wrong Wi-Fi, outside the geofence, fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
 
 ### 3.3 Start the server
 
@@ -138,7 +140,7 @@ Output:
   Local:    http://localhost:4000
   Network:  http://192.168.1.23:4000   <- use this in the app (same Wi-Fi)
   Attendance window: 07:20 - 08:05 (Asia/Kolkata). Server time now: 2026-09-30 07:12:05
-  Faculty signup code: CIT-FACULTY-2026
+  Faculty signup code: taken from FACULTY_SIGNUP_CODE
 ```
 
 Open `http://localhost:4000/api/health` in a browser – you should see `{"ok":true,...}`.
@@ -150,7 +152,7 @@ Keep this window open while the app is in use. The database is the single file `
 
 Pick one:
 
-**Option A – Same Wi-Fi (simplest for testing).** Laptop and phones on the same Wi-Fi. In the app, use the `Network:` address, e.g. `http://192.168.1.23:4000`.
+**Option A – Same Wi-Fi (simplest for testing).** Laptop and phones on the same Wi-Fi. In the app, use the `Network:` address, e.g. `http://192.168.1.23:4000`. This works only with the **debug** APK. The release APK accepts only `https://` addresses, so use option B for it.
 *Campus Wi-Fi often blocks phone-to-laptop traffic ("client isolation"). If the app says "Cannot reach the server", use option B.*
 
 **Option B – Public HTTPS link with Cloudflare Tunnel (works on any network, free, no account).** In a second terminal:
@@ -161,7 +163,7 @@ cloudflared tunnel --url http://localhost:4000
 
 It prints a link like `https://blue-river-1234.trycloudflare.com`. Use that link in the app. The link changes each time you restart cloudflared; update it on the Welcome screen of each phone when it changes. (A named Cloudflare tunnel or an ngrok free static domain gives a permanent link.)
 
-**Emulator:** the emulator reaches your laptop at `http://10.0.2.2:4000`.
+**Emulator (debug build):** the emulator reaches your laptop at `http://10.0.2.2:4000`.
 
 **Changing the address later:** logged-in phones skip the Welcome screen, so use the dashboard menu **⋮ › Server address** (for example when the tunnel link changes).
 
@@ -300,7 +302,7 @@ To scan a QR you need two screens. Easiest: **Faculty = emulator** (QR shown on 
 
 **Day 0 (any time)**
 1. Start the server (and the tunnel if used).
-2. Faculty installs the app → signs up with the faculty code.
+2. Faculty installs the app, or opens `https://YOUR-ADDRESS/app/` on any Android phone, iPhone, iPad or computer and chooses **Faculty** → signs up with the faculty code (see IPHONE.md).
 3. Faculty stands **inside the classroom, connected to the classroom Wi-Fi** → Classrooms › Add classroom → *Use my current location* (wait for ±10–20 m) → *Add the Wi-Fi I am connected to* → set radius (30–50 m) → Save. For a large hall with several access points, walk near each one and tap *Add the Wi-Fi…* again.
 4. Students install the app → sign up (register number, section) → face enrolment in good light.
 
@@ -316,7 +318,7 @@ To scan a QR you need two screens. Easiest: **Faculty = emulator** (QR shown on 
 
 | Problem | Fix |
 |---|---|
-| "Cannot reach the server" | Server running? Correct address (`http://` + IP + `:4000`)? Same Wi-Fi? Firewall allowed? On campus Wi-Fi use the Cloudflare tunnel link |
+| "Cannot reach the server" | Server running? Correct address (`https://` link; `http://` + IP + `:4000` only in the debug APK)? Same Wi-Fi? Firewall allowed? On campus Wi-Fi use the Cloudflare tunnel link |
 | Start / Mark buttons disabled | Outside 07:20–08:05 on the **server** clock; check the time shown on the dashboard and the laptop's time zone/clock |
 | "Could not read the Wi-Fi access point" | Allow **Precise** location, turn Location ON, be connected to Wi-Fi (not mobile data) |
 | "Connected Wi-Fi is not the authorised network" | That access point isn't registered – faculty adds it in Classrooms (large rooms may have several) |
@@ -339,4 +341,4 @@ The report says Firebase (Auth, Firestore, Cloud Functions). This build uses **y
 * **API:** see `server/README.md` (`/api/student/precheck`, `/api/student/attendance`, `/api/faculty/sessions/:id/qr`, `/api/faculty/export`, …).
 * **Export:** Excel `.xlsx` (sheet 1: P/A matrix with totals and %; sheet 2: detailed log with distance, BSSID and face score).
 * **Extra rules:** 07:20–08:05 server-time window and one attendance per student per day.
-* **Test evidence:** the output of `npm test` (42 automated checks) can go into Chapter 9 test cases.
+* **Test evidence:** the output of `npm test` (74 automated checks) can go into Chapter 9 test cases.

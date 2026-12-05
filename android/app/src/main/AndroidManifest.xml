@@ -20,7 +20,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SmartAttendance"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="${allowHttp}">
 
         <!-- Launcher: decides where to go (one-time login is remembered) -->
         <activity
@@ -43,7 +43,7 @@
 
         <!-- Student (blue theme) -->
         <activity android:name=".StudentHomeActivity" android:theme="@style/Theme.SmartAttendance.Student" />
-        <activity android:name=".MarkAttendanceActivity" android:theme="@style/Theme.SmartAttendance.Student" />
+        <activity android:name=".MarkAttendanceActivity" android:theme="@style/Theme.SmartAttendance.Student" android:screenOrientation="portrait" />
 
         <!-- Faculty (green theme) -->
         <activity android:name=".FacultyHomeActivity" android:theme="@style/Theme.SmartAttendance.Faculty" />

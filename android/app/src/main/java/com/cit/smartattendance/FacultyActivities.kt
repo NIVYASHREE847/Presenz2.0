@@ -677,7 +677,7 @@ class FlagsActivity : BaseActivity() {
         setupToolbar("Flagged for review")
         findViewById<TextView>(R.id.listHint).apply {
             isVisible = true
-            text = "These check-ins passed all checks but were made from a phone already used by another student today."
+            text = "These check-ins need your decision: a phone used by two students, or an iPhone/web check-in without the Wi-Fi check. Make sure the student is in class."
         }
         findViewById<SwipeRefreshLayout>(R.id.swipe).setOnRefreshListener { load() }
         load()

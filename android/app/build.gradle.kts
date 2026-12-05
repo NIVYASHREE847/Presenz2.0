@@ -16,7 +16,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["allowHttp"] = "true"   // local testing, e.g. http://192.168.1.10:4000
+        }
         release {
+            manifestPlaceholders["allowHttp"] = "false"  // passwords and face data travel over HTTPS only
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }

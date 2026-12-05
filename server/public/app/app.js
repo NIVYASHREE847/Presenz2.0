@@ -1,0 +1,160 @@
+// Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
+import { scanQr, captureFace, loadModels } from './face.js';
+import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast } from './ui.js';
+import { facultyLogin, facultyHome } from './faculty.js';
+
+// ---------- login and sign-up ----------
+function login(message) {
+  setTheme('student');
+  localStorage.setItem('role', 'student');
+  form([brand(), roleSwitch('student', () => facultyLogin()), el('h1', {}, 'Student login'), p('Welcome back! Log in to mark your attendance.', 'soft')], [
+    ['loginId', 'Register number', { autocapitalize: 'characters', autocomplete: 'username' }],
+    ['password', 'Password', { type: 'password', autocomplete: 'current-password' }],
+  ], 'Log in', async (v) => {
+    const r = await api('POST', '/api/auth/login', { role: 'student', ...v, deviceHash: deviceId() });
+    session.save(r);
+    await home();
+  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null);
+}
+function signup() {
+  loadModels().catch(() => {}); // start the download while the form is filled in
+  form([header('Create account', login), steps(1, 2, 'your details')], [
+    ['name', 'Full name', { autocapitalize: 'words', autocomplete: 'name' }],
+    ['registerNo', 'Register number', { autocapitalize: 'characters' }],
+    ['department', 'Department', { autocapitalize: 'characters' }],
+    ['section', 'Section', { autocapitalize: 'characters' }],
+    ['password', 'Password (at least 6 characters)', { type: 'password', minLength: 6, autocomplete: 'new-password' }],
+    ['confirm', 'Password again', { type: 'password', autocomplete: 'new-password' }],
+  ], 'Next: capture my face', async ({ confirm, ...v }) => {
+    if (v.password !== confirm) throw new Error('Passwords do not match.');
+    faceScreen('Face enrolment', 3, async (faceEmbeddings) => {
+      const r = await api('POST', '/api/auth/signup/student', { ...v, faceEmbeddings, deviceHash: deviceId() });
+      session.save(r);
+      toast('Account created. Welcome!');
+      await home();
+    }, signup, steps(2, 2, 'your face'));
+  }, button('I already have an account', () => login(), 'plain'));
+}
+
+// ---------- camera screens ----------
+function cameraScreen(title, kind, work, onBack, extra = null) {
+  const video = el('video', { playsInline: true, muted: true, autoplay: true });
+  const text = el('span', {}, '');
+  const message = el('div', { class: 'say', role: 'status' }, el('i', { class: 'spinner' }), text);
+  const again = button('Try again', () => start(), '', 'refresh');
+  again.hidden = true;
+  show(header(title, onBack), extra, el('div', { class: 'camera ' + kind }, video), message, again);
+  const signal = currentSignal();
+  const say = (t) => {
+    if (text.textContent === t) return;
+    text.textContent = t;
+    message.classList.remove('tick');
+    void message.offsetWidth;
+    message.classList.add('tick');
+  };
+  async function start() {
+    again.hidden = true;
+    message.classList.remove('bad');
+    try { await work(video, signal, say); } catch (e) {
+      if (signal.aborted || e.message === 'handled') return;
+      message.classList.add('bad');
+      say(e.message);
+      haptic([20, 40, 20]);
+      again.hidden = false;
+    }
+  }
+  start();
+}
+function faceScreen(title, needed, onDone, onBack, extra = null) {
+  cameraScreen(title, 'mirror', async (video, signal, say) => {
+    const faces = await captureFace(video, needed, signal, say);
+    say('Checking with the server...');
+    await onDone(faces);
+  }, onBack, extra);
+}
+
+// ---------- dashboard ----------
+async function home() {
+  const d = await api('GET', '/api/student/dashboard');
+  loadModels().catch(() => {}); // get ready in the background
+  const { user, window: w, today, stats } = d;
+  setTheme('student');
+  const look = today.marked
+    ? { PRESENT: ['ok', 'check', `Present - marked at ${today.time.slice(0, 5)}`], FLAGGED: ['warn', 'clock', 'Waiting for faculty review'] }[today.status] || ['bad', 'x', 'Rejected by faculty']
+    : { OPEN: ['', 'qr', 'Not marked yet'], NOT_STARTED: ['', 'clock', `Opens at ${w.start}`] }[w.state] || ['bad', 'clock', 'Closed for today'];
+  const mark = button('Mark attendance', checkIn, '', 'qr');
+  mark.disabled = today.marked || !w.open || !user.faceEnrolled || !d.webCheckin;
+  const why = today.marked ? null : !user.faceEnrolled ? 'Enrol your face first.' : !d.webCheckin ? 'Web check-in is turned off by your college.' : null;
+  const words = { PRESENT: ['Present', 'ok'], FLAGGED: ['In review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
+  show(
+    el('div', { class: 'hello' }, avatar(user.name), el('div', {}, p(greeting() + ',', 'soft'), el('h1', {}, `Hello, ${user.name}`))),
+    p(`${user.registerNo} · ${user.department} · Section ${user.section}`, 'soft'),
+    el('div', { class: 'card hero' },
+      el('div', { class: 'status' }, el('span', { class: 'bubble big ' + look[0] }, icon(look[1])),
+        el('div', {}, p(look[2], 'big ' + look[0]), p(`Window ${w.start} - ${w.end} · now ${w.serverTime.slice(0, 5)}`, 'soft'))),
+      mark, why ? p(why, 'warn') : null,
+      d.webCheckin ? p('Web check-ins are reviewed by your faculty.', 'soft') : null),
+    user.faceEnrolled ? null : button('Enrol my face', () => faceScreen('Face enrolment', 3, async (faceEmbeddings) => {
+      await api('POST', '/api/student/face', { faceEmbeddings });
+      toast('Face saved');
+      await home();
+    }, goHome), 'ghost', 'face'),
+    card(el('div', { class: 'stats' }, ring(stats.percent, 'attendance'),
+      el('div', { class: 'numbers' }, p('Your attendance', 'soft'), p(`${stats.present} of ${stats.workingDays} days`, 'big'),
+        stats.workingDays ? pill(stats.percent >= 75 ? 'On track' : 'Below 75%', stats.percent >= 75 ? 'ok' : 'warn') : null))),
+    el('h2', {}, 'Recent days'),
+    el('div', { class: 'card history' }, ...(d.history.length
+      ? d.history.map((h) => el('div', { class: 'row' }, el('span', {}, prettyDate(h.date)), pill(...words[h.status])))
+      : [empty('calendar', 'No sessions yet.')])),
+    installCard(),
+    button('Refresh', goHome, 'plain', 'refresh'),
+    button('Log out', () => { session.clear(); login(); }, 'plain', 'logout'),
+  );
+}
+const goHome = () => open(home);
+
+// ---------- check-in: location, QR, face ----------
+function result(title, kind, text) {
+  const mark = el('div', { class: 'mark ' + kind }, icon({ ok: 'check', warn: 'clock', bad: 'x' }[kind]));
+  if (kind === 'ok') {
+    const colours = ['#22C55E', '#06B6D4', '#F59E0B', '#EC4899', '#6366F1'];
+    for (let i = 0; i < 18; i++) { // a little burst of confetti
+      const a = (i / 18) * Math.PI * 2, d = 70 + Math.random() * 50;
+      const c = el('i', { class: 'confetti' });
+      c.style.setProperty('--x', `calc(-50% + ${Math.cos(a) * d}px)`);
+      c.style.setProperty('--y', `calc(-50% + ${Math.sin(a) * d}px)`);
+      c.style.setProperty('--r', `${Math.random() * 360}deg`);
+      c.style.background = colours[i % colours.length];
+      mark.append(c);
+    }
+  }
+  haptic(kind === 'ok' ? [30, 50, 30] : kind === 'warn' ? 40 : [20, 40, 20]);
+  show(el('h1', {}, 'Mark attendance'), el('div', { class: 'card result' }, mark, p(title, 'big ' + kind), p(text, 'soft')), button('Done', goHome));
+}
+function checkIn() {
+  cameraScreen('Scan classroom QR', 'qr', async (video, signal, say) => {
+    say('Getting your location...');
+    const evidence = { ...(await getLocation()), noWifi: true, isMock: false, deviceHash: deviceId() };
+    if (signal.aborted) return;
+    say("Scan the QR code on the faculty's screen");
+    const qrToken = await scanQr(video, signal);
+    haptic(25);
+    say('Checking with the server...');
+    const pre = await api('POST', '/api/student/precheck', { ...evidence, qrToken });
+    if (pre.status !== 'OK') return result('Not marked', 'bad', pre.reason);
+    faceScreen(pre.classroom, 1, async ([faceEmbedding]) => {
+      const r = await api('POST', '/api/student/attendance', { ...evidence, ticket: pre.ticket, faceEmbedding, liveness: { passed: true, method: 'blink+head-turn' } });
+      if (r.status === 'PRESENT') result('Attendance marked!', 'ok', `Recorded at ${r.time.slice(0, 5)} in ${r.classroom}.`);
+      else if (r.status === 'FLAGGED') result('Sent for faculty review', 'warn', r.reason);
+      else result('Not marked', 'bad', r.reason);
+    }, goHome);
+  }, goHome);
+}
+
+session.onExpired = (message) => (session.role === 'faculty' ? facultyLogin(message) : login(message));
+document.addEventListener('presenz:student', () => login());
+setTheme(session.role);
+if (!session.token) session.onExpired();
+else if (session.role === 'faculty') open(facultyHome);
+else goHome();

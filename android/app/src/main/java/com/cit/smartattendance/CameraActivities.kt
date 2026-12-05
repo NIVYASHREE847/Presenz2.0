@@ -99,7 +99,11 @@ class CameraHelper(
         }, ContextCompat.getMainExecutor(activity))
     }
 
-    fun shutdown() = executor.shutdown()
+    /** Stops the camera thread. [release] runs on that thread, after any frame still being processed. */
+    fun shutdown(release: () -> Unit) {
+        executor.execute(release)
+        executor.shutdown()
+    }
 }
 
 /**
@@ -330,9 +334,8 @@ class FaceCaptureActivity : BaseActivity() {
 
     override fun onDestroy() {
         finished = true
-        if (::camera.isInitialized) camera.shutdown()
-        detector.close()
-        embedder?.close()
+        val release = { detector.close(); embedder?.close(); Unit }
+        if (::camera.isInitialized) camera.shutdown(release) else release()
         super.onDestroy()
     }
 }
@@ -378,8 +381,7 @@ class QrScanActivity : BaseActivity() {
 
     override fun onDestroy() {
         done = true
-        camera.shutdown()
-        scanner.close()
+        camera.shutdown { scanner.close() }
         super.onDestroy()
     }
 }

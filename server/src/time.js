@@ -40,7 +40,9 @@ function windowStatus(date = new Date()) {
 }
 
 function isValidDate(s) {
-  return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s + 'T00:00:00Z'));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(s); // rejects dates such as 31 February
 }
 
 // Inclusive list of YYYY-MM-DD strings between two dates

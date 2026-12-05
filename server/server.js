@@ -3,11 +3,13 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 const os = require('node:os');
+const path = require('node:path');
 const config = require('./src/config');
 const db = require('./src/db');
 const sec = require('./src/security');
 const { localParts, windowStatus, isValidDate, addDays } = require('./src/time');
 const { buildXlsx, S } = require('./src/xlsx');
+const { serveStatic } = require('./src/static');
 
 // ------------------------------------------------------------------ helpers
 class HttpError extends Error {
@@ -32,7 +34,10 @@ function readJson(req) {
     });
     req.on('end', () => {
       if (!chunks.length) return resolve({});
-      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(bad('Invalid JSON body')); }
+      let parsed;
+      try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reject(bad('Invalid JSON body')); }
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return reject(bad('Invalid JSON body'));
+      resolve(parsed);
     });
     req.on('error', reject);
   });
@@ -83,8 +88,29 @@ function authenticate(req, role) {
   if (!payload) throw new HttpError(401, 'Please log in again.');
   const user = getUser(payload.uid);
   if (!user) throw new HttpError(401, 'Account not found. Please sign up again.');
+  if ((payload.tv ?? 0) !== user.token_version) throw new HttpError(401, 'Your password was changed. Please log in again.');
   if (role && user.role !== role) throw new HttpError(403, 'Not allowed for this account type.');
   return user;
+}
+
+// ------------------------------------------------------------------ guess limits
+// Counts failed guesses per key in memory. After maxFails failures the key is blocked until the window ends.
+const GUESS_WINDOW_MS = 15 * 60 * 1000;
+const guesses = new Map(); // key -> { fails, until }
+setInterval(() => {
+  const now = Date.now();
+  for (const [k, g] of guesses) if (g.until <= now) guesses.delete(k);
+}, 60 * 1000).unref();
+
+function checkGuesses(key, maxFails) {
+  const g = guesses.get(key);
+  if (!g || g.until <= Date.now()) return;
+  if (g.fails >= maxFails) throw new HttpError(429, `Too many wrong attempts. Try again in ${Math.ceil((g.until - Date.now()) / 60000)} minutes.`);
+}
+function failedGuess(key) {
+  const g = guesses.get(key);
+  if (!g || g.until <= Date.now()) guesses.set(key, { fails: 1, until: Date.now() + GUESS_WINDOW_MS });
+  else g.fails++;
 }
 
 // ------------------------------------------------------------------ public routes
@@ -107,7 +133,7 @@ route('POST', '/api/auth/signup/student', null, async (req, body) => {
   const r = db.prepare(`INSERT INTO users (role, name, register_no, department, section, password_hash, face_enc, face_enrolled_at, device_hash)
     VALUES ('student', ?, ?, ?, ?, ?, ?, ?, ?)`).run(name, registerNo, department, section, sec.hashPassword(password), sec.encryptEmbedding(face), nowIso(), str(body.deviceHash, 128));
   const user = getUser(Number(r.lastInsertRowid));
-  return { token: sec.signToken({ uid: user.id, role: user.role }), user: publicUser(user) };
+  return { token: sec.signToken({ uid: user.id, role: user.role, tv: user.token_version }), user: publicUser(user) };
 });
 
 route('POST', '/api/auth/signup/faculty', null, async (req, body) => {
@@ -116,7 +142,12 @@ route('POST', '/api/auth/signup/faculty', null, async (req, body) => {
   const department = upper(body.department, 40);
   const section = upper(body.section, 20) === 'ALL' ? '' : upper(body.section, 20); // the class this faculty handles ('' = all classes)
   const password = String(body.password || '');
-  if (str(body.facultyCode, 100) !== config.facultySignupCode) throw new HttpError(403, 'Invalid faculty signup code. Ask the administrator.');
+  const codeKey = `code|${req.socket.remoteAddress}`;
+  checkGuesses(codeKey, 20);
+  if (!sec.safeEqual(str(body.facultyCode, 100), config.facultySignupCode)) {
+    failedGuess(codeKey);
+    throw new HttpError(403, 'Invalid faculty signup code. Ask the administrator.');
+  }
   if (name.length < 2) throw bad('Enter your full name.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter a valid email address.');
   if (!department) throw bad('Enter your department.');
@@ -125,18 +156,24 @@ route('POST', '/api/auth/signup/faculty', null, async (req, body) => {
   const r = db.prepare(`INSERT INTO users (role, name, email, department, section, password_hash, device_hash) VALUES ('faculty', ?, ?, ?, ?, ?, ?)`)
     .run(name, email, department, section, sec.hashPassword(password), str(body.deviceHash, 128));
   const user = getUser(Number(r.lastInsertRowid));
-  return { token: sec.signToken({ uid: user.id, role: user.role }), user: publicUser(user) };
+  return { token: sec.signToken({ uid: user.id, role: user.role, tv: user.token_version }), user: publicUser(user) };
 });
 
 route('POST', '/api/auth/login', null, async (req, body) => {
   const role = body.role === 'faculty' ? 'faculty' : 'student';
   const loginId = str(body.loginId, 120);
+  const loginKey = `login|${role}|${loginId.toLowerCase()}`;
+  checkGuesses(loginKey, 8);
   const user = role === 'faculty'
     ? db.prepare("SELECT * FROM users WHERE role = 'faculty' AND email = ?").get(loginId.toLowerCase())
     : db.prepare("SELECT * FROM users WHERE role = 'student' AND register_no = ?").get(loginId.toUpperCase());
-  if (!user || !sec.verifyPassword(String(body.password || ''), user.password_hash)) throw new HttpError(401, 'Wrong login ID or password.');
+  if (!user || !sec.verifyPassword(String(body.password || ''), user.password_hash)) {
+    failedGuess(loginKey);
+    throw new HttpError(401, 'Wrong login ID or password.');
+  }
+  guesses.delete(loginKey);
   if (body.deviceHash) db.prepare('UPDATE users SET device_hash = ? WHERE id = ?').run(str(body.deviceHash, 128), user.id);
-  return { token: sec.signToken({ uid: user.id, role: user.role }), user: publicUser(user) };
+  return { token: sec.signToken({ uid: user.id, role: user.role, tv: user.token_version }), user: publicUser(user) };
 });
 
 route('GET', '/api/me', 'any', (req, body, user) => ({ user: publicUser(user), window: windowStatus() }));
@@ -170,6 +207,7 @@ route('GET', '/api/student/dashboard', 'student', (req, body, user) => {
   return {
     user: publicUser(user),
     window: w,
+    webCheckin: config.allowNoWifi,
     today: today ? { marked: true, status: today.status, time: localTime(today.marked_at) } : { marked: false },
     stats: studentStats(user),
     history,
@@ -219,19 +257,26 @@ function presenceChecks(user, body, mode) {
   ctx.room = room;
   ctx.checks.qr = true;
 
-  // 4. Campus Wi-Fi (access point BSSID)
-  const allowed = JSON.parse(room.bssids || '[]').map(sec.normalizeBssid);
-  const bssid = sec.normalizeBssid(body.bssid);
-  if (!bssid || bssid === '02:00:00:00:00:00') return fail('Could not read Wi-Fi details. Connect to the classroom Wi-Fi and turn on Location.');
-  if (!allowed.includes(bssid)) return fail(`Connected Wi-Fi is not the authorised network for ${room.name}.`);
-  ctx.bssid = bssid;
-  ctx.checks.wifi = true;
+  // 4. Campus Wi-Fi (access point BSSID). iPhone browsers cannot read it: if ALLOW_NO_WIFI is on, such
+  //    check-ins are accepted but always FLAGGED, so a faculty member decides.
+  if (body.noWifi === true) {
+    if (!config.allowNoWifi) return fail('Check-in without Wi-Fi is turned off. Use the Android app.');
+    ctx.noWifi = true;
+    ctx.bssid = '';
+  } else {
+    const allowed = JSON.parse(room.bssids || '[]').map(sec.normalizeBssid);
+    const bssid = sec.normalizeBssid(body.bssid);
+    if (!bssid || bssid === '02:00:00:00:00:00') return fail('Could not read Wi-Fi details. Connect to the classroom Wi-Fi and turn on Location.');
+    if (!allowed.includes(bssid)) return fail(`Connected Wi-Fi is not the authorised network for ${room.name}.`);
+    ctx.bssid = bssid;
+    ctx.checks.wifi = true;
+  }
 
   // 5. GPS geofence
   const lat = Number(body.lat), lng = Number(body.lng), accuracy = Number(body.accuracy);
   if (body.isMock === true) return fail('Mock (fake) location detected. Turn off fake GPS apps.');
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return fail('Location not available.');
-  if (!Number.isFinite(accuracy) || accuracy > room.max_accuracy_m) return fail(`Location not accurate enough (±${Math.round(accuracy) || '?'} m). Move near a window and retry.`);
+  if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > room.max_accuracy_m) return fail(`Location not accurate enough (±${Math.round(accuracy) || '?'} m). Move near a window and retry.`);
   const distance = sec.distanceMeters(lat, lng, room.lat, room.lng);
   if (distance > room.radius_m) return fail(`You are ${Math.round(distance)} m away from ${room.name}. Allowed: ${room.radius_m} m.`);
   Object.assign(ctx, { lat, lng, accuracy, distance });
@@ -278,6 +323,10 @@ route('POST', '/api/student/attendance', 'student', (req, body, user) => {
     status = 'FLAGGED'; flagReason = 'Device ID missing';
   }
   checks.device = status === 'PRESENT';
+  if (ctx.noWifi) {
+    status = 'FLAGGED';
+    flagReason = ['iPhone/web check-in: Wi-Fi not verified', flagReason].filter(Boolean).join('; ');
+  }
 
   const markedAt = nowIso();
   try {
@@ -320,7 +369,18 @@ route('POST', '/api/faculty/classrooms', 'faculty', (req, body, user) => {
   return { classroom: roomOut(db.prepare('SELECT * FROM classrooms WHERE id = ?').get(Number(res.lastInsertRowid))) };
 });
 
+// Every faculty member can use a classroom, but only its creator can change or delete it
+function assertOwnRoom(user, id) {
+  const room = db.prepare('SELECT created_by FROM classrooms WHERE id = ?').get(id);
+  if (!room) throw new HttpError(404, 'Classroom not found.');
+  if (room.created_by !== null && room.created_by !== user.id) {
+    const owner = getUser(room.created_by);
+    throw new HttpError(403, `Only ${owner ? owner.name : 'its creator'} can change this classroom.`);
+  }
+}
+
 route('PUT', '/api/faculty/classrooms/:id', 'faculty', (req, body, user, p) => {
+  assertOwnRoom(user, Number(p.id));
   const r = roomInput(body);
   const res = db.prepare('UPDATE classrooms SET name = ?, lat = ?, lng = ?, radius_m = ?, max_accuracy_m = ?, bssids = ? WHERE id = ?')
     .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), Number(p.id));
@@ -329,6 +389,7 @@ route('PUT', '/api/faculty/classrooms/:id', 'faculty', (req, body, user, p) => {
 });
 
 route('DELETE', '/api/faculty/classrooms/:id', 'faculty', (req, body, user, p) => {
+  assertOwnRoom(user, Number(p.id));
   if (db.prepare('SELECT 1 FROM sessions WHERE classroom_id = ? LIMIT 1').get(Number(p.id))) throw new HttpError(409, 'This classroom already has attendance sessions, so it cannot be deleted. You can edit it instead.');
   db.prepare('DELETE FROM classrooms WHERE id = ?').run(Number(p.id));
   return { ok: true };
@@ -398,6 +459,10 @@ route('POST', '/api/faculty/sessions', 'faculty', (req, body, user) => {
   if (JSON.parse(room.bssids || '[]').length === 0) throw bad('Add at least one classroom Wi-Fi access point before starting.');
   const section = facultySection(user) || upper(body.section, 20) || 'ALL';
   const existing = db.prepare('SELECT * FROM sessions WHERE date = ? AND classroom_id = ? AND section = ? AND ended_at IS NULL').get(w.today, room.id, section);
+  if (existing && existing.faculty_id !== user.id) {
+    const owner = getUser(existing.faculty_id);
+    throw new HttpError(409, `${owner ? owner.name : 'Another faculty member'} is already running a session for this classroom and section.`);
+  }
   if (existing) return { session: sessionOut(existing), resumed: true };
   const id = crypto.randomBytes(9).toString('base64url');
   db.prepare('INSERT INTO sessions (id, date, classroom_id, section, faculty_id, started_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, w.today, room.id, section, user.id, nowIso());
@@ -587,10 +652,12 @@ route('GET', '/api/faculty/export', 'faculty', (req, body, user, p, q, res) => {
   if ((Date.parse(to) - Date.parse(from)) / 86400000 > 366) throw bad('Date range can be at most one year.');
   const section = scopeSection(user, q.get('section'));
   const buf = buildReport(from, to, section, user.name);
-  const fileName = `Attendance_${section}_${from}_to_${to}.xlsx`;
+  const fullName = `Attendance_${section}_${from}_to_${to}.xlsx`;
+  const fileName = fullName.replace(/[^A-Za-z0-9._-]/g, '_'); // HTTP headers allow only plain characters
+  const utf8Name = encodeURIComponent(fullName.replace(/[^\p{L}\p{M}\p{N}._-]/gu, '_'));
   res.writeHead(200, {
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    'Content-Disposition': `attachment; filename="${fileName}"`,
+    'Content-Disposition': `attachment; filename="${fileName}"; filename*=UTF-8''${utf8Name}`,
     'Content-Length': buf.length,
     'X-File-Name': fileName,
     'Cache-Control': 'no-store',
@@ -602,13 +669,19 @@ route('GET', '/api/faculty/export', 'faculty', (req, body, user, p, q, res) => {
 // ------------------------------------------------------------------ server
 const server = http.createServer(async (req, res) => {
   const started = Date.now();
-  const url = new URL(req.url, 'http://localhost');
+  let pathname = '(invalid URL)';
   try {
+    let url;
+    try { url = new URL(req.url, 'http://localhost'); } catch { throw bad('Invalid URL'); }
+    pathname = url.pathname;
+    if (await serveStatic(req, res, pathname)) return;
     const r = routes.find((x) => x.method === req.method && x.regex.test(url.pathname));
     if (!r) throw new HttpError(404, 'Not found');
     const m = r.regex.exec(url.pathname);
     const params = {};
-    r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+    r.keys.forEach((k, i) => {
+      try { params[k] = decodeURIComponent(m[i + 1]); } catch { throw bad('Invalid URL'); }
+    });
     const user = r.role ? authenticate(req, r.role === 'any' ? null : r.role) : null;
     const body = req.method === 'POST' || req.method === 'PUT' ? await readJson(req) : {};
     const result = await r.handler(req, body, user, params, url.searchParams, res);
@@ -618,7 +691,7 @@ const server = http.createServer(async (req, res) => {
     if (status === 500) console.error(e);
     if (!res.headersSent) sendJson(res, status, { error: status === 500 ? 'Server error. Please try again.' : e.message });
   } finally {
-    console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - started}ms`);
+    console.log(`${new Date().toISOString()} ${req.method} ${pathname} ${res.statusCode} ${Date.now() - started}ms`);
   }
 });
 
@@ -631,7 +704,7 @@ if (require.main === module) {
       for (const n of list || []) if (n.family === 'IPv4' && !n.internal) console.log(`  Network:  http://${n.address}:${config.port}   <- use this in the app (same Wi-Fi)`);
     }
     console.log(`  Attendance window: ${w.start} - ${w.end} (${w.timeZone}). Server time now: ${w.today} ${w.serverTime}`);
-    console.log(`  Faculty signup code: ${config.facultySignupCode}\n`);
+    console.log(`  Faculty signup code: ${config.facultyCodeGenerated ? 'random code saved in ' + path.join(config.dataDir, 'secrets.json') : 'taken from FACULTY_SIGNUP_CODE'}\n`);
   });
 }
 

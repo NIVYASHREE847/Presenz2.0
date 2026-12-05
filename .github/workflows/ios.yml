@@ -1,0 +1,30 @@
+# Builds an UNSIGNED iPhone app. Sign and install it with your own Apple ID (see IPHONE.md).
+name: iPhone app
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Build
+        working-directory: ios
+        run: |
+          xcodebuild -project Presenz.xcodeproj -scheme Presenz -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package
+        working-directory: ios
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Presenz.app Payload/
+          zip -qry Presenz.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Presenz-ipa
+          path: ios/Presenz.ipa
+          if-no-files-found: error

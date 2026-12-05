@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
   face_enc        TEXT,                 -- AES-256-GCM encrypted face embedding (never a photo)
   face_enrolled_at TEXT,
   device_hash     TEXT,
+  token_version   INTEGER NOT NULL DEFAULT 0,   -- raised on password reset, which ends all older logins
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -81,5 +82,10 @@ CREATE INDEX IF NOT EXISTS idx_att_date ON attendance(date);
 CREATE INDEX IF NOT EXISTS idx_att_device ON attendance(date, device_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_date ON sessions(date);
 `);
+
+// Upgrade databases created before token_version existed
+if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'token_version')) {
+  db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+}
 
 module.exports = db;

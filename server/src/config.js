@@ -27,6 +27,21 @@ function secret(name, bytes) {
   return saved[name];
 }
 
+// Faculty signup code: the old published example code is never accepted. Without a private code in .env,
+// a random one is generated once and kept in data/secrets.json.
+const PUBLISHED_CODE = 'CIT-FACULTY-2026';
+function facultySignupCode() {
+  const code = String(process.env.FACULTY_SIGNUP_CODE || '').trim();
+  if (code && code.toUpperCase() !== PUBLISHED_CODE) return { code, generated: false };
+  if (code) console.warn(`FACULTY_SIGNUP_CODE is still the published example (${PUBLISHED_CODE}). It is ignored; set your own code in .env.`);
+  if (!saved.FACULTY_SIGNUP_CODE) {
+    saved.FACULTY_SIGNUP_CODE = crypto.randomBytes(6).toString('hex').toUpperCase();
+    fs.writeFileSync(secretsFile, JSON.stringify(saved, null, 2));
+  }
+  return { code: saved.FACULTY_SIGNUP_CODE, generated: true };
+}
+const faculty = facultySignupCode();
+
 function hhmmToSeconds(s, fallback) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || '').trim());
   if (!m) return fallback;
@@ -37,10 +52,12 @@ const config = {
   port: Number(process.env.PORT || 4000),
   dataDir: DATA_DIR,
   dbFile: path.join(DATA_DIR, 'attendance.db'),
-  facultySignupCode: process.env.FACULTY_SIGNUP_CODE || 'CIT-FACULTY-2026',
+  facultySignupCode: faculty.code,
+  facultyCodeGenerated: faculty.generated,
   timeZone: process.env.TIME_ZONE || 'Asia/Kolkata',
   windowStartText: process.env.WINDOW_START || '07:20',
   windowEndText: process.env.WINDOW_END || '08:05',
+  allowNoWifi: /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_NO_WIFI || '').trim()),
   faceThreshold: Number(process.env.FACE_MATCH_THRESHOLD || 0.6),
   qrWindowSeconds: Number(process.env.QR_WINDOW_SECONDS || 15),
   jwtSecret: secret('JWT_SECRET', 32),

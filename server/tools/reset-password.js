@@ -1,7 +1,7 @@
 // Reset a forgotten password (run on the server laptop).
 //   node tools/reset-password.js 24CS0616 NewPass123          -> student (by register number)
 //   node tools/reset-password.js faculty@cit.edu NewPass123   -> faculty (by email)
-// The person then logs in with the new password and can keep using the app as before.
+// All phones already logged in to this account are logged out. The person then logs in with the new password.
 const db = require('../src/db');
 const sec = require('../src/security');
 
@@ -16,5 +16,5 @@ const user = loginId.includes('@')
   ? db.prepare("SELECT * FROM users WHERE role = 'faculty' AND email = ?").get(loginId.toLowerCase())
   : db.prepare("SELECT * FROM users WHERE role = 'student' AND register_no = ?").get(loginId.toUpperCase());
 if (!user) { console.log('No account found for ' + loginId); process.exit(1); }
-db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(sec.hashPassword(password), user.id);
+db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(sec.hashPassword(password), user.id);
 console.log(`Done: password reset for ${user.name} (${user.role}, ${user.register_no || user.email}). They can log in with the new password now.`);

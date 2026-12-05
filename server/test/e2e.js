@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert');
+const net = require('node:net');
+const { execFileSync } = require('node:child_process');
 
 function hhmm(d) { return d.toTimeString().slice(0, 5); }
 function tzNowParts(tz) {
@@ -21,6 +23,7 @@ function startServer(port, env) {
     env: { ...process.env, PORT: String(port), DATA_DIR: dir, FACULTY_SIGNUP_CODE: 'TEST-CODE', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  p.dataDir = dir;
   p.stderr.on('data', (d) => process.stderr.write('[server] ' + d));
   return new Promise((resolve) => p.stdout.on('data', (d) => { if (String(d).includes('running')) resolve(p); }));
 }
@@ -35,6 +38,17 @@ function api(port) {
     const ct = res.headers.get('content-type') || '';
     return { status: res.status, data: ct.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()), headers: res.headers };
   };
+}
+
+// Sends a raw request line, for URLs that fetch() would refuse to send. Returns the HTTP status.
+function rawGet(port, target) {
+  return new Promise((resolve, reject) => {
+    let out = '';
+    const s = net.connect(port, '127.0.0.1', () => s.write(`GET ${target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+    s.on('data', (d) => { out += d; });
+    s.on('end', () => resolve(Number(out.split(' ')[1])));
+    s.on('error', reject);
+  });
 }
 
 function randomEmbedding(seed) {
@@ -58,6 +72,7 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
 
   const s1 = await startServer(4101, openEnv);
   const s2 = await startServer(4102, closedEnv);
+  let s3 = null;
   const A = api(4101), C = api(4102);
   try {
     console.log('Window OPEN server');
@@ -191,6 +206,78 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     r = await A('GET', `/api/faculty/sessions/${sess.id}/qr`, null, F);
     ok(r.status === 409, 'no QR after session ended');
 
+    console.log('Security and bad input');
+    ok(await rawGet(4101, '//') === 400, 'URL "//" gives 400');
+    r = await A('GET', '/api/health');
+    ok(r.status === 200, 'server still running after URL "//"');
+    ok(await rawGet(4101, '/api/faculty/sessions/%E0%A4%A/qr') === 400, 'broken URL encoding gives 400');
+    ok((await fetch('http://127.0.0.1:4101/api/auth/login', { method: 'POST', body: 'null' })).status === 400, 'JSON null body gives 400');
+    r = await A('PUT', `/api/faculty/classrooms/${room.id}`, { ...room, name: 'Changed' }, FM);
+    ok(r.status === 403, 'another faculty cannot edit the classroom');
+    r = await A('DELETE', `/api/faculty/classrooms/${room.id}`, null, FM);
+    ok(r.status === 403, 'another faculty cannot delete the classroom');
+    r = await A('PUT', `/api/faculty/classrooms/${room.id}`, room, F);
+    ok(r.status === 200, 'the creator can edit the classroom');
+    const s2nd = await A('POST', '/api/faculty/sessions', { classroomId: room.id, section: 'M' }, F);
+    r = await A('POST', '/api/faculty/sessions', { classroomId: room.id }, FM);
+    ok(s2nd.status === 200 && r.status === 409 && /Dr Priya is already running/.test(r.data.error), 'second faculty gets a clear message for a running session');
+    r = await A('POST', '/api/auth/signup/student', { name: 'Zero', registerNo: '24CS0800', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [new Array(192).fill(0)] });
+    ok(r.status === 400, 'all-zero face rejected');
+    const qrM = (await A('GET', `/api/faculty/sessions/${s2nd.data.session.id}/qr`, null, F)).data.token;
+    r = await A('POST', '/api/student/precheck', { ...good, qrToken: qrM, accuracy: -5 }, T3);
+    ok(r.data.status === 'REJECTED' && /accurate/.test(r.data.reason), 'negative GPS accuracy rejected');
+    r = await A('GET', '/api/faculty/attendance?date=2026-02-31', null, F);
+    ok(r.status === 400, 'impossible date rejected');
+    r = await A('GET', '/api/faculty/export?section=' + encodeURIComponent('ENG-அ'), null, F);
+    ok(r.status === 200 && r.data[0] === 0x50, 'export works for a Tamil section name');
+    const codes = [];
+    for (let i = 0; i < 9; i++) codes.push((await A('POST', '/api/auth/login', { role: 'student', loginId: '24CS0697', password: 'bad' + i })).status);
+    ok(codes.slice(0, 8).every((c) => c === 401) && codes[8] === 429, 'ninth wrong password is blocked');
+    r = await A('POST', '/api/auth/login', { role: 'student', loginId: '24cs0616', password: 'pass12' });
+    ok(r.status === 200, 'other accounts are not blocked');
+    execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'tools', 'reset-password.js'), '24CS0616', 'newpass1'], { env: { ...process.env, DATA_DIR: s1.dataDir } });
+    r = await A('GET', '/api/me', null, T1);
+    ok(r.status === 401, 'password reset ends old logins');
+    r = await A('POST', '/api/auth/login', { role: 'student', loginId: '24CS0616', password: 'newpass1' });
+    ok(r.status === 200 && (await A('GET', '/api/me', null, r.data.token)).status === 200, 'login works with the new password');
+
+    console.log('Web app and check-in without Wi-Fi');
+    r = await A('POST', '/api/student/precheck', { ...good, bssid: undefined, noWifi: true, qrToken: (await A('GET', `/api/faculty/sessions/${s2nd.data.session.id}/qr`, null, F)).data.token }, T3);
+    ok(r.data.status === 'REJECTED' && /turned off/.test(r.data.reason), 'check-in without Wi-Fi is off by default');
+    const page = await fetch('http://127.0.0.1:4101/app/');
+    ok(page.status === 200 && /Presenz/.test(await page.text()) && /wasm-unsafe-eval/.test(page.headers.get('content-security-policy')), 'web app page is served');
+    const plain = await fetch('http://127.0.0.1:4101/', { headers: { Accept: 'text/html' }, redirect: 'manual' });
+    ok(plain.status === 302 && plain.headers.get('location') === '/app/', 'plain address opens the web app in a browser');
+    ok(await rawGet(4101, '/app/../server.js') === 404 && await rawGet(4101, '/app/%2e%2e/server.js') === 404 && await rawGet(4101, '/app/..%2f..%2fserver.js') === 404, 'web app cannot read other server files');
+
+    console.log('Published faculty code');
+    s3 = await startServer(4103, { ...openEnv, FACULTY_SIGNUP_CODE: 'CIT-FACULTY-2026', ALLOW_NO_WIFI: 'true' });
+    const D = api(4103);
+    const fac = { name: 'Dr Y', email: 'y@cit.edu', department: 'CSE', password: 'secret1' };
+    r = await D('POST', '/api/auth/signup/faculty', { ...fac, facultyCode: 'CIT-FACULTY-2026' });
+    ok(r.status === 403, 'published example code is refused');
+    const generated = JSON.parse(fs.readFileSync(path.join(s3.dataDir, 'secrets.json'), 'utf8')).FACULTY_SIGNUP_CODE;
+    r = await D('POST', '/api/auth/signup/faculty', { ...fac, facultyCode: generated });
+    ok(r.status === 200, 'generated code works');
+
+    console.log('Check-in without Wi-Fi turned on');
+    const F3 = r.data.token;
+    const W = (await D('POST', '/api/auth/signup/student', { name: 'Web', registerNo: '24CS0900', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [e1] })).data.token;
+    const room3 = (await D('POST', '/api/faculty/classrooms', { ...room, name: 'Room 9' }, F3)).data.classroom;
+    const sess3 = (await D('POST', '/api/faculty/sessions', { classroomId: room3.id, section: 'L' }, F3)).data.session;
+    const web = { noWifi: true, lat: 13.0001, lng: 80.0001, accuracy: 12, deviceHash: 'web-1' };
+    const qr3 = async () => (await D('GET', `/api/faculty/sessions/${sess3.id}/qr`, null, F3)).data.token;
+    r = await D('POST', '/api/student/precheck', { ...web, lat: 14, qrToken: await qr3() }, W);
+    ok(r.data.status === 'REJECTED' && /away/.test(r.data.reason), 'location is still checked');
+    r = await D('POST', '/api/student/precheck', { ...web, noWifi: false, bssid: '11:22:33:44:55:66', qrToken: await qr3() }, W);
+    ok(r.data.status === 'REJECTED' && /Wi-Fi/.test(r.data.reason), 'a wrong Wi-Fi is still rejected');
+    r = await D('POST', '/api/student/precheck', { ...web, qrToken: await qr3() }, W);
+    const ticket3 = r.data.ticket;
+    r = await D('POST', '/api/student/attendance', { ...web, ticket: ticket3, faceEmbedding: e2, liveness: { passed: true } }, W);
+    ok(r.data.status === 'REJECTED' && /Face/.test(r.data.reason), 'face is still checked');
+    r = await D('POST', '/api/student/attendance', { ...web, ticket: ticket3, faceEmbedding: e1, liveness: { passed: true } }, W);
+    ok(r.data.status === 'FLAGGED' && /Wi-Fi not verified/.test(r.data.reason), 'accepted check-in waits for faculty review');
+
     console.log('Window CLOSED server');
     r = await C('POST', '/api/auth/signup/faculty', { name: 'Dr X', email: 'x@cit.edu', department: 'CSE', password: 'secret1', facultyCode: 'TEST-CODE' });
     const F2 = r.data.token;
@@ -203,6 +290,6 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
 
     console.log(`\nAll ${passed} checks passed. Sample export: ${out}`);
   } finally {
-    s1.kill(); s2.kill();
+    s1.kill(); s2.kill(); if (s3) s3.kill();
   }
 })().catch((e) => { console.error(e); process.exit(1); });

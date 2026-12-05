@@ -3,6 +3,12 @@
 const crypto = require('node:crypto');
 const config = require('./config');
 
+// Compares two strings without leaking, through timing, how much of them matched
+function safeEqual(a, b) {
+  const h = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  return crypto.timingSafeEqual(h(a), h(b));
+}
+
 // ---------- Passwords ----------
 function hashPassword(password) {
   const salt = crypto.randomBytes(16);
@@ -92,7 +98,8 @@ function checkTicket(ticket, uid, now = Date.now()) {
 
 // ---------- Face templates ----------
 function validEmbedding(v) {
-  return Array.isArray(v) && v.length >= 64 && v.length <= 1024 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+  return Array.isArray(v) && v.length >= 64 && v.length <= 1024 && v.every((x) => typeof x === 'number' && Number.isFinite(x))
+    && v.some((x) => Math.abs(x) > 1e-6); // an all-zero face is not a face
 }
 function normalize(v) {
   const n = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
@@ -142,7 +149,7 @@ function normalizeBssid(b) {
 }
 
 module.exports = {
-  hashPassword, verifyPassword, signToken, verifyToken,
+  safeEqual, hashPassword, verifyPassword, signToken, verifyToken,
   makeQrToken, parseQrToken, checkQrToken, makeTicket, checkTicket,
   validEmbedding, averageEmbeddings, cosine, encryptEmbedding, decryptEmbedding,
   distanceMeters, normalizeBssid,

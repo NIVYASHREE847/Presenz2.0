@@ -13,3 +13,8 @@ android/.kotlin/
 *.keystore
 *.apk
 Thumbs.db
+ios/*.xcodeproj/
+ios/build/
+ios/Payload/
+ios/Presenz/Info.plist
+*.ipa

@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
+import android.security.NetworkSecurityPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -66,6 +67,24 @@ object Prefs {
     }
 }
 
+/** Completes a typed server address. Release builds accept only https://, debug builds also accept http://. */
+object ServerUrl {
+    private val httpAllowed: Boolean get() = NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted
+
+    fun complete(typed: String): String {
+        val url = typed.trim()
+        return when {
+            url.isEmpty() || url.startsWith("http://") || url.startsWith("https://") -> url
+            httpAllowed -> "http://$url"
+            else -> "https://$url"
+        }
+    }
+
+    fun isAllowed(url: String): Boolean = url.startsWith("https://") || httpAllowed
+
+    const val HTTPS_NEEDED = "Use a secure address that starts with https://"
+}
+
 class ApiException(message: String, val code: Int = 0) : Exception(message)
 
 /** Small REST client for the backend (JSON over HTTP/HTTPS). */
@@ -84,6 +103,7 @@ object Api {
 
     private fun request(path: String, baseUrl: String = Prefs.serverUrl): Request.Builder {
         if (baseUrl.isBlank()) throw ApiException("Set the server address first (Welcome screen).")
+        if (!ServerUrl.isAllowed(baseUrl)) throw ApiException("${ServerUrl.HTTPS_NEEDED} (dashboard menu ⋮ › Server address).")
         val builder = try {
             Request.Builder().url(baseUrl.trimEnd('/') + path)
         } catch (e: IllegalArgumentException) {

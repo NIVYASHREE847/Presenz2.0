@@ -48,14 +48,18 @@ class WelcomeActivity : BaseActivity() {
 
     /** Saves and tests the server address; if [thenRole] is given, continues to the login screen. */
     private fun testServer(thenRole: String?) {
-        var url = serverInput.text?.toString()?.trim().orEmpty()
+        val url = ServerUrl.complete(serverInput.text?.toString().orEmpty())
         if (url.isEmpty()) {
             serverStatus.text = "Enter the server address first"
             serverStatus.setTextColor(color(R.color.status_absent))
             return
         }
-        if (!url.startsWith("http://") && !url.startsWith("https://")) url = "http://$url"
         serverInput.setText(url)
+        if (!ServerUrl.isAllowed(url)) {
+            serverStatus.text = ServerUrl.HTTPS_NEEDED
+            serverStatus.setTextColor(color(R.color.status_absent))
+            return
+        }
         val progress = findViewById<ProgressBar>(R.id.serverProgress)
         launchApi(progress, onError = { e ->
             serverStatus.text = "Not reachable: ${e.message}"

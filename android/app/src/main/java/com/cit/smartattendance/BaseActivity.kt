@@ -137,13 +137,14 @@ open class BaseActivity : AppCompatActivity() {
         box.addView(input)
         MaterialAlertDialogBuilder(this)
             .setTitle("Server address")
-            .setMessage("Example: http://192.168.1.10:4000 or https://xxxx.trycloudflare.com")
+            .setMessage("Example: https://xxxx.trycloudflare.com")
             .setView(box)
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Save") { _, _ ->
-                var url = input.text?.toString()?.trim().orEmpty()
-                if (url.isNotEmpty() && !url.startsWith("http://") && !url.startsWith("https://")) url = "http://$url"
-                if (url.isNotEmpty()) {
+                val url = ServerUrl.complete(input.text?.toString().orEmpty())
+                if (url.isNotEmpty() && !ServerUrl.isAllowed(url)) {
+                    toast(ServerUrl.HTTPS_NEEDED)
+                } else if (url.isNotEmpty()) {
                     Prefs.serverUrl = url
                     toast("Server address saved. Pull down to refresh.")
                 }

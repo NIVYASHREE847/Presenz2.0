@@ -14,6 +14,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.os.BundleCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -185,6 +186,21 @@ class MarkAttendanceActivity : BaseActivity() {
         btnStart = findViewById(R.id.btnStart)
         btnStart.setOnClickListener { start() }
         findViewById<MaterialButton>(R.id.btnDone).setOnClickListener { finish() }
+        savedInstanceState?.let { restoreEvidence(it) }
+    }
+
+    // Android may destroy this screen while the QR or face screen is open, so the collected evidence is saved.
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        wifi?.let { outState.putString("bssid", it.bssid); outState.putString("ssid", it.ssid) }
+        location?.let { outState.putParcelable("location", it) }
+        outState.putString("ticket", ticket)
+    }
+
+    private fun restoreEvidence(state: Bundle) {
+        state.getString("bssid")?.let { wifi = WifiResult(true, it, state.getString("ssid").orEmpty(), "") }
+        location = BundleCompat.getParcelable(state, "location", Location::class.java)
+        ticket = state.getString("ticket")
     }
 
     private fun start() {
@@ -216,6 +232,7 @@ class MarkAttendanceActivity : BaseActivity() {
     private fun running(step: Step, text: String) = setState(step, text, null, running = true)
 
     private fun fail(step: Step, reason: String) {
+        setBusy(false) // a failed or cancelled step must never leave the Start button disabled
         setState(step, reason, false)
         showResult("REJECTED", reason)
     }
@@ -260,8 +277,9 @@ class MarkAttendanceActivity : BaseActivity() {
     }
 
     private fun evidence(): JSONObject {
-        val w = wifi!!
-        val l = location!!
+        val w = wifi
+        val l = location
+        if (w == null || l == null) throw ApiException("The check-in was interrupted. Please try again.")
         return JSONObject()
             .put("bssid", w.bssid).put("ssid", w.ssid)
             .put("lat", l.latitude).put("lng", l.longitude).put("accuracy", l.accuracy.toDouble())
@@ -271,6 +289,7 @@ class MarkAttendanceActivity : BaseActivity() {
 
     // ---------- Step 3: QR + server pre-check (QR, Wi-Fi, geofence) ----------
     private fun precheck(qrToken: String) {
+        setBusy(true)
         running(Step.QR, "Verifying with server...")
         launchApi(onError = { e -> fail(Step.QR, e.message ?: "Error"); setBusy(false) }) {
             val res = Api.post("/api/student/precheck", evidence().put("qrToken", qrToken))
@@ -288,6 +307,7 @@ class MarkAttendanceActivity : BaseActivity() {
 
     // ---------- Step 4: face + final submission ----------
     private fun submit(embedding: JSONArray) {
+        setBusy(true)
         running(Step.FACE, "Matching face on server...")
         launchApi(onError = { e -> fail(Step.FACE, e.message ?: "Error"); setBusy(false) }) {
             try {

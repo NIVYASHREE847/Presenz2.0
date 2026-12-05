@@ -1,0 +1,4 @@
+{ "id": "/app/", "name": "Presenz Attendance", "short_name": "Presenz", "description": "Smart attendance for students and faculty",
+  "start_url": "/app/", "scope": "/app/", "display": "standalone", "orientation": "portrait",
+  "background_color": "#F3F6FD", "theme_color": "#2563EB",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }] }

@@ -79,7 +79,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="0dp"
                         android:hint="Server URL"
-                        app:helperText="Example: http://192.168.1.10:4000 or your https tunnel link">
+                        app:helperText="Example: https://xxxx.trycloudflare.com">
 
                         <com.google.android.material.textfield.TextInputEditText
                             android:id="@+id/serverInput"
