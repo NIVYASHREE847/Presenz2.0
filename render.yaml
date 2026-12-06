@@ -1,0 +1,44 @@
+# Render Blueprint: Presenz on Render's free plan, with the database kept in Turso (free).
+# Render's free disk is wiped on every restart, so server/cloud.js copies the database from Turso at start-up and
+# server/src/replica.js sends every change back to Turso. See deploy/render/HOSTING-RENDER.md.
+services:
+  - type: web
+    name: presenz
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm ci --omit=dev
+    startCommand: npm run start:cloud
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # From Turso: database URL (libsql://...) and a token. Paste them in the Render dashboard.
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      # The code faculty type when they sign up. Choose your own.
+      - key: FACULTY_SIGNUP_CODE
+        sync: false
+      # Made once by Render and kept. Never change them: changing FACE_KEY makes saved faces unreadable.
+      - key: JWT_SECRET
+        generateValue: true
+      - key: QR_SECRET
+        generateValue: true
+      - key: FACE_KEY
+        generateValue: true
+      - key: TRUST_PROXY
+        value: "true"
+      - key: DATA_DIR
+        value: /tmp/presenz
+      - key: TIME_ZONE
+        value: Asia/Kolkata
+      # Attendance window. 00:00-24:00 = all day (testing). For real use: 07:20 and 08:05.
+      - key: WINDOW_START
+        value: "00:00"
+      - key: WINDOW_END
+        value: "24:00"
+      - key: ALLOW_NO_WIFI
+        value: "true"

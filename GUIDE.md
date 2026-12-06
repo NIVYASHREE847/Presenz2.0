@@ -127,7 +127,7 @@ Secrets (`JWT_SECRET`, `QR_SECRET`, `FACE_KEY`) can stay empty – they are gene
 npm test
 ```
 
-You should see `All 130 checks passed.` It checks OD requests and approvals, attendance marked by hand, the Excel report's sheets, wrong Wi-Fi (and that Wi-Fi is not needed when the check is off), the same face on two accounts, outside the geofence (circle or drawn area, with an allowance for GPS error), fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
+You should see `All 138 checks passed.` It checks OD requests and approvals, attendance marked by hand, the Excel report's sheets, wrong Wi-Fi (and that Wi-Fi is not needed when the check is off), the same face on two accounts, outside the geofence (circle or drawn area, with an allowance for GPS error), fake GPS, poor accuracy, failed liveness, a different face, expired and forged QR, a second attempt on the same day, the same phone for two students (flagged), the wrong section, the Excel export, and that nothing works outside the window.
 
 ### 3.3 Start the server
 

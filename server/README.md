@@ -12,7 +12,7 @@ npm start
 ```
 
 Health check: open `http://localhost:4000/api/health` in a browser.
-Automated test (130 checks, uses temporary databases): `npm test`
+Automated test (138 checks, uses temporary databases): `npm test`
 
 ## What the server enforces
 
@@ -24,7 +24,7 @@ Automated test (130 checks, uses temporary databases): `npm test`
 | Wi‑Fi BSSID must be one of the classroom's registered access points (only when the classroom's Wi‑Fi check is on) | `presenceChecks()` step 4 |
 | GPS inside classroom radius, accuracy limit, mock location rejected | `presenceChecks()` step 5 |
 | Face embedding must match the enrolled template (cosine ≥ `FACE_MATCH_THRESHOLD`) | `/api/student/attendance` |
-| Same phone used for a second student on the same day → **FLAGGED** for faculty review | `/api/student/attendance` step 7 |
+| Same phone used for a second student on the same day, or a phone another student logged in or checked in on in the last 30 days → **FLAGGED** for faculty review | `/api/student/attendance` step 7, `device_uses` table |
 | One face, one account: a face already enrolled on another account is refused | `sameFace()` |
 | Approved **OD** (on duty) counts as attended on class days without a check-in | `attendanceSummary()` |
 | Attendance marked by hand is recorded with the faculty member's name; only those marks can be undone | `/api/faculty/attendance/manual` |
@@ -58,6 +58,7 @@ Automated test (130 checks, uses temporary databases): `npm test`
 | `GET /api/faculty/flags`, `POST /api/faculty/flags/:id` | faculty | review flagged check-ins |
 | `GET /api/faculty/students?section=` | faculty | students with attendance % |
 | `POST /api/faculty/students/:id/reset-face` | faculty | force face re-enrolment |
+| `POST /api/faculty/students/:id/reset-password` | faculty | new password for a student who forgot it (shown once to the faculty) |
 | `GET /api/faculty/export?from=&to=&section=` | faculty | **Excel (.xlsx) download**: Summary, Day-wise, Check-ins, Sessions, On duty |
 
 ## Files
@@ -72,5 +73,7 @@ server/
 ├── src/xlsx.js        dependency-free Excel writer
 └── test/e2e.js        end-to-end test of every rule
 ```
+
+Hosting free on Render + Turso: see `../deploy/render/HOSTING-RENDER.md` (`npm run start:cloud`; `E2E_CLOUD=1 npm test` checks the Turso copy).
 
 Back up `data/` (database + secrets). Deleting `data/secrets.json` logs everyone out and makes stored face templates unreadable.

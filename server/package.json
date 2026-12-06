@@ -1,15 +1,19 @@
 {
   "name": "smart-attendance-server",
   "version": "1.0.0",
-  "description": "Backend for the Multi-Factor Mobile Attendance Management System (zero external dependencies)",
+  "description": "Backend for the Multi-Factor Mobile Attendance Management System",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
     "start": "node --no-warnings=ExperimentalWarning server.js",
+    "start:cloud": "node --no-warnings=ExperimentalWarning cloud.js",
     "test": "node --no-warnings=ExperimentalWarning test/e2e.js"
   },
   "engines": {
     "node": ">=22.13.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@libsql/client": "^0.18.0"
+  }
 }

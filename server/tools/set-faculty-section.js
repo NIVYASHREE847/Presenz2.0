@@ -17,3 +17,5 @@ const value = section.trim().toUpperCase() === 'ALL' ? '' : section.trim().toUpp
 const r = db.prepare("UPDATE users SET section = ? WHERE role = 'faculty' AND email = ?").run(value, email.trim().toLowerCase());
 if (!r.changes) { console.log('No faculty account found with email ' + email); process.exit(1); }
 console.log(`Done: ${email} -> section ${value || 'ALL'}. Pull down to refresh the faculty dashboard.`);
+// With a Turso copy (TURSO_DATABASE_URL), wait until the change has reached it
+require('../src/replica').drain().then(() => process.exit(0));

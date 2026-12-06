@@ -17,13 +17,17 @@ function tzNowParts(tz) {
 const pad = (n) => String(n).padStart(2, '0');
 const toHHMM = (min) => `${pad(Math.floor(((min + 1440) % 1440) / 60))}:${pad(((min + 1440) % 1440) % 60)}`;
 
-function startServer(port, env) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'att-'));
-  const p = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'server.js')], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: dir, FACULTY_SIGNUP_CODE: 'TEST-CODE', ALLOW_NO_WIFI: 'false', ...env }, // the tests set it themselves, whatever .env says
+// E2E_CLOUD=1 npm test: every server runs as on Render (cloud.js), with a local file standing in for Turso.
+// At the end the test checks that the Turso copy equals the server's database, and that a restart rebuilds it.
+const CLOUD = process.env.E2E_CLOUD === '1';
+const cloudEnv = (dir) => ({ TURSO_DATABASE_URL: 'file:' + path.join(dir, 'remote.db').replace(/\\/g, '/'), JWT_SECRET: 'j'.repeat(64), QR_SECRET: 'q'.repeat(64), FACE_KEY: 'f'.repeat(64) });
+function startServer(port, env, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'att-')), remoteDir = dir) {
+  const p = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', CLOUD ? 'cloud.js' : 'server.js')], {
+    env: { ...process.env, PORT: String(port), DATA_DIR: dir, FACULTY_SIGNUP_CODE: 'TEST-CODE', ALLOW_NO_WIFI: 'false', ...(CLOUD ? cloudEnv(remoteDir) : {}), ...env }, // the tests set it themselves, whatever .env says
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   p.dataDir = dir;
+  p.env = env;
   p.stderr.on('data', (d) => process.stderr.write('[server] ' + d));
   return new Promise((resolve) => p.stdout.on('data', (d) => { if (String(d).includes('running')) resolve(p); }));
 }
@@ -175,7 +179,7 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     ok(r.data.status === 'REJECTED' && /Invalid QR/.test(r.data.reason), 'forged QR rejected');
     r = await A('POST', '/api/student/attendance', { ...good, ticket: 'x.1.y' }, T1);
     ok(r.data.status === 'REJECTED' && /Invalid check-in/.test(r.data.reason), 'forged ticket rejected');
-    const preOther = await A('POST', '/api/student/precheck', { ...good, qrToken: (await A('GET', `/api/faculty/sessions/${sess.id}/qr`, null, F)).data.token }, T2);
+    const preOther = await A('POST', '/api/student/precheck', { ...good, deviceHash: 'dev-2', qrToken: (await A('GET', `/api/faculty/sessions/${sess.id}/qr`, null, F)).data.token }, T2);
     ok(preOther.data.status === 'OK' && preOther.data.classroom === 'Room 301', 'precheck OK returns ticket + classroom');
     r = await A('POST', '/api/student/attendance', { ...good, ticket: preOther.data.ticket }, T1);
     ok(r.data.status === 'REJECTED' && /Invalid check-in/.test(r.data.reason), 'ticket of another student rejected');
@@ -253,7 +257,7 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     ok(codes.slice(0, 8).every((c) => c === 401) && codes[8] === 429, 'ninth wrong password is blocked');
     r = await A('POST', '/api/auth/login', { role: 'student', loginId: '24cs0616', password: 'pass12' });
     ok(r.status === 200, 'other accounts are not blocked');
-    execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'tools', 'reset-password.js'), '24CS0616', 'newpass1'], { env: { ...process.env, DATA_DIR: s1.dataDir } });
+    execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(__dirname, '..', 'tools', 'reset-password.js'), '24CS0616', 'newpass1'], { env: { ...process.env, DATA_DIR: s1.dataDir, ...(CLOUD ? cloudEnv(s1.dataDir) : {}) } });
     r = await A('GET', '/api/me', null, T1);
     ok(r.status === 401, 'password reset ends old logins');
     r = await A('POST', '/api/auth/login', { role: 'student', loginId: '24CS0616', password: 'newpass1' });
@@ -365,11 +369,40 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     const raw = new DatabaseSync(path.join(s3.dataDir, 'attendance.db'));
     raw.prepare("UPDATE users SET face_enc = (SELECT face_enc FROM users WHERE register_no = '24CS0907') WHERE register_no = '24CS0908'").run();
     raw.close();
+    if (CLOUD) { // the same change in the Turso copy
+      const rawRemote = new DatabaseSync(path.join(s3.dataDir, 'remote.db'));
+      rawRemote.prepare("UPDATE users SET face_enc = (SELECT face_enc FROM users WHERE register_no = '24CS0907') WHERE register_no = '24CS0908'").run();
+      rawRemote.close();
+    }
     const list3 = (await D('GET', '/api/faculty/students?section=ALL', null, F3)).data.students;
     ok(list3.find((s) => s.registerNo === '24CS0908').sameFaceAs.includes('24CS0907') && list3.find((s) => s.registerNo === '24CS0900').sameFaceAs.length === 0, 'faculty see accounts that share one face');
     r = await D('POST', '/api/student/precheck', { ...web, deviceHash: 'web-8', qrToken: await qr3() }, W8);
     r = await D('POST', '/api/student/attendance', { ...web, deviceHash: 'web-8', ticket: r.data.ticket, faceEmbedding: noisy(e7, 0.05, 81), liveness: { passed: true } }, W8);
     ok(r.data.status === 'FLAGGED' && /Same face is also enrolled as 24CS0907/.test(r.data.reason), 'a check-in with a shared face goes to faculty review');
+
+    console.log('One phone, two students');
+    const eA = randomEmbedding(21), eB = randomEmbedding(22);
+    await D('POST', '/api/auth/signup/student', { name: 'Phone Owner', registerNo: '24CS0921', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [eA], deviceHash: 'web-shared' });
+    await D('POST', '/api/auth/signup/student', { name: 'Friend', registerNo: '24CS0922', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [eB], deviceHash: 'web-own' });
+    r = await D('POST', '/api/auth/login', { role: 'student', loginId: '24CS0922', password: 'pass12', deviceHash: 'web-shared' }); // logs in on the owner's phone
+    const WB = r.data.token;
+    r = await D('POST', '/api/student/precheck', { ...web, deviceHash: 'web-shared', qrToken: await qr3() }, WB);
+    r = await D('POST', '/api/student/attendance', { ...web, deviceHash: 'web-shared', ticket: r.data.ticket, faceEmbedding: noisy(eB, 0.05, 221), liveness: { passed: true } }, WB);
+    ok(r.data.status === 'FLAGGED' && /This phone is also used by 24CS0921/.test(r.data.reason), 'a check-in on a phone another student logged in on goes to faculty review (owner never checked in)');
+    const list4 = (await D('GET', '/api/faculty/students?section=ALL', null, F3)).data.students;
+    ok(list4.find((s) => s.registerNo === '24CS0921').samePhoneAs.includes('24CS0922') && list4.find((s) => s.registerNo === '24CS0907').samePhoneAs.length === 0, 'faculty see accounts that share a phone');
+
+    console.log('Faculty reset a password');
+    const id907 = list4.find((s) => s.registerNo === '24CS0907').id;
+    r = await D('POST', `/api/faculty/students/${id907}/reset-password`, null, F3);
+    ok(r.status === 200 && /^[A-Z]{3}\d{4}$/.test(r.data.password), 'faculty get a new password for a student');
+    const newPass = r.data.password;
+    r = await D('GET', '/api/student/dashboard', null, W7);
+    ok(r.status === 401, 'the old login of that student ends');
+    r = await D('POST', '/api/auth/login', { role: 'student', loginId: '24CS0907', password: newPass });
+    ok(r.status === 200, 'the student logs in with the new password');
+    r = await D('POST', `/api/faculty/students/${(await D('GET', '/api/me', null, F3)).data.user.id}/reset-password`, null, F3);
+    ok(r.status === 404 || r.status === 403, 'not for faculty accounts');
 
     console.log('On duty (OD)');
     const today3 = (await D('GET', '/api/health')).data.window.today;
@@ -402,6 +435,11 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     ok(r.data.ok && r.data.count === 1, 'faculty give OD to students by register number');
     r = await D('GET', '/api/faculty/attendance?section=L', null, F3);
     ok(r.data.od.length === 2 && r.data.od.some((s) => s.registerNo === '24CS0910' && s.place === 'Sports ground') && !r.data.absent.some((s) => s.registerNo === '24CS0909'), 'records list students on duty, not absent');
+    r = await D('GET', '/api/faculty/dashboard', null, F3);
+    ok(r.data.counts.onDutyOnly === 2, 'students on OD are left out of the class percentage today');
+    const live3 = r.data.sessions.find((x) => x.id === sess3.id);
+    const allL = (await D('GET', '/api/faculty/students?section=L', null, F3)).data.students.length;
+    ok(live3.onDuty === 2 && live3.totalStudents === allL - 2, 'a session counts students on OD out of its total');
     r = await D('POST', '/api/student/od', { from: next(today3, 5), to: next(today3, 5), place: 'Chennai', purpose: 'Workshop' }, W11);
     r = await D('DELETE', `/api/student/od/${r.data.request.id}`, null, W11);
     ok(r.data.ok, 'a student can cancel a request that is waiting');
@@ -447,6 +485,44 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     r = await C('POST', '/api/auth/signup/student', { name: 'Late', registerNo: '24CS0999', department: 'CSE', section: 'L', password: 'pass12', faceEmbeddings: [e1] });
     r = await C('POST', '/api/student/attendance', good, r.data.token);
     ok(r.data.status === 'REJECTED' && /only between/.test(r.data.reason), 'cannot mark attendance outside window');
+
+    if (CLOUD) {
+      console.log('Turso copy');
+      const { DatabaseSync } = require('node:sqlite');
+      const dump = (file) => {
+        const d = new DatabaseSync(file, { readOnly: true });
+        const names = d.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((t) => t.name);
+        const all = {};
+        for (const n of names) all[n] = JSON.stringify(d.prepare(`SELECT * FROM "${n}" ORDER BY rowid`).all(), (k, v) => (v instanceof Uint8Array ? Buffer.from(v).toString('base64') : v));
+        all.__schema = JSON.stringify(d.prepare("SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_autoindex%' ORDER BY name").all());
+        d.close();
+        return all;
+      };
+      const differences = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((n) => a[n] !== b[n]);
+      for (const [i, s, port] of [[1, s1, 4101], [2, s2, 4102], [3, s3, 4103]]) {
+        let waiting = -1;
+        for (let t = 0; t < 100 && waiting !== 0; t++) {
+          waiting = (await api(port)('GET', '/api/health')).data.cloudCopy?.waiting;
+          if (waiting !== 0) await new Promise((r) => setTimeout(r, 100));
+        }
+        ok(waiting === 0, `server ${i}: every write reached Turso`);
+        await new Promise((r) => setTimeout(r, 300)); // the last batch is written
+        const local = dump(path.join(s.dataDir, 'attendance.db'));
+        const diff = differences(local, dump(path.join(s.dataDir, 'remote.db')));
+        ok(diff.length === 0, `server ${i}: the Turso copy equals the database${diff.length ? ' (differs: ' + diff.join(', ') + ')' : ''}`);
+        // a restart on an empty disk rebuilds the same database from Turso
+        const again = await startServer(4110 + i, s.env, fs.mkdtempSync(path.join(os.tmpdir(), 'att-')), s.dataDir);
+        try {
+          const rebuilt = differences(local, dump(path.join(again.dataDir, 'attendance.db')));
+          ok(rebuilt.length === 0, `server ${i}: a restart rebuilds the same database from Turso${rebuilt.length ? ' (differs: ' + rebuilt.join(', ') + ')' : ''}`);
+          if (i === 3) {
+            const login = await api(4113)('POST', '/api/auth/login', { role: 'faculty', loginId: 'y@cit.edu', password: 'secret1' });
+            const me = await api(4113)('GET', '/api/faculty/students?section=ALL', null, F3);
+            ok(login.status === 200 && me.status === 200 && me.data.students.length > 5, 'after a restart people can log in, and old logins still work');
+          }
+        } finally { again.kill(); }
+      }
+    }
 
     console.log(`\nAll ${passed} checks passed. Sample export: ${out}`);
   } finally {

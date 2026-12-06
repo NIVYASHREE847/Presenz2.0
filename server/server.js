@@ -46,6 +46,24 @@ function readJson(req) {
 const str = (v, max = 100) => String(v ?? '').trim().slice(0, max);
 const upper = (v, max = 30) => str(v, max).toUpperCase();
 const nowIso = () => new Date().toISOString();
+// The same text as SQLite's datetime('now'), made here so a copy of the database (Turso) gets the very same value
+const sqlNow = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+// Remembers that a student account used this phone (signup, login, check-in)
+function noteDevice(user, deviceHash) {
+  const hash = str(deviceHash, 128);
+  if (!hash || !user || user.role !== 'student') return;
+  const now = nowIso();
+  db.prepare(`INSERT INTO device_uses (device_hash, user_id, first_at, last_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (device_hash, user_id) DO UPDATE SET last_at = excluded.last_at`).run(hash, user.id, now, now);
+}
+// Other students who used this phone in the last SHARED_PHONE_DAYS days (newest first)
+const SHARED_PHONE_DAYS = 30;
+function otherPhoneUsers(deviceHash, userId) {
+  if (!deviceHash) return [];
+  const since = new Date(Date.now() - SHARED_PHONE_DAYS * 86400000).toISOString();
+  return db.prepare(`SELECT u.id, u.register_no FROM device_uses d JOIN users u ON u.id = d.user_id
+    WHERE d.device_hash = ? AND d.user_id != ? AND u.role = 'student' AND d.last_at >= ? ORDER BY d.last_at DESC LIMIT 3`).all(deviceHash, userId, since);
+}
 const localNow = () => localParts();
 
 function publicUser(u) {
@@ -156,13 +174,24 @@ function route(method, path, role, handler) {
   routes.push({ method, regex, keys, role, handler });
 }
 
+// A login token names the account by id, role and creation time, and the database it was made for:
+// a token for a deleted account never works for a newer account that got the same id.
+function tokenFor(user) {
+  return sec.signToken({ uid: user.id, role: user.role, tv: user.token_version, ca: user.created_at, db: db.instance });
+}
+// The visitor's address. Behind a proxy (TRUST_PROXY=true) every request comes from 127.0.0.1, so the address the
+// proxy added last to X-Forwarded-For is used instead (Caddy replaces any value the visitor sent).
+function clientIp(req) {
+  const forwarded = config.trustProxy ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : '';
+  return forwarded || req.socket.remoteAddress || '';
+}
 function authenticate(req, role) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   const payload = sec.verifyToken(token);
-  if (!payload) throw new HttpError(401, 'Please log in again.');
+  if (!payload || payload.db !== db.instance) throw new HttpError(401, 'Please log in again.');
   const user = getUser(payload.uid);
-  if (!user) throw new HttpError(401, 'Account not found. Please sign up again.');
+  if (!user || payload.role !== user.role || payload.ca !== user.created_at) throw new HttpError(401, 'Account not found. Please sign up again.');
   if ((payload.tv ?? 0) !== user.token_version) throw new HttpError(401, 'Your password was changed. Please log in again.');
   if (role && user.role !== role) throw new HttpError(403, 'Not allowed for this account type.');
   return user;
@@ -190,7 +219,10 @@ function failedGuess(key) {
 
 // ------------------------------------------------------------------ public routes
 route('GET', '/', null, () => ({ ok: true, app: 'Smart Attendance API', window: windowStatus() }));
-route('GET', '/api/health', null, () => ({ ok: true, app: 'Smart Attendance API', window: windowStatus() }));
+route('GET', '/api/health', null, () => ({
+  ok: true, app: 'Smart Attendance API', window: windowStatus(),
+  ...(process.env.TURSO_DATABASE_URL ? { cloudCopy: { waiting: require('./src/replica').status().pending } } : {}), // writes not yet in Turso
+}));
 
 route('POST', '/api/auth/signup/student', null, async (req, body) => {
   const name = str(body.name, 80);
@@ -206,10 +238,11 @@ route('POST', '/api/auth/signup/student', null, async (req, body) => {
   const face = parseEmbeddings(body.faceEmbeddings);
   if (db.prepare('SELECT id FROM users WHERE register_no = ?').get(registerNo)) throw new HttpError(409, 'This register number is already registered. Please log in.');
   if (sameFace(face)) throw new HttpError(409, SAME_FACE);
-  const r = db.prepare(`INSERT INTO users (role, name, register_no, department, section, password_hash, face_enc, face_enrolled_at, device_hash)
-    VALUES ('student', ?, ?, ?, ?, ?, ?, ?, ?)`).run(name, registerNo, department, section, sec.hashPassword(password), sec.encryptEmbedding(face), nowIso(), str(body.deviceHash, 128));
+  const r = db.prepare(`INSERT INTO users (role, name, register_no, department, section, password_hash, face_enc, face_enrolled_at, device_hash, created_at)
+    VALUES ('student', ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(name, registerNo, department, section, sec.hashPassword(password), sec.encryptEmbedding(face), nowIso(), str(body.deviceHash, 128), sqlNow());
   const user = getUser(Number(r.lastInsertRowid));
-  return { token: sec.signToken({ uid: user.id, role: user.role, tv: user.token_version }), user: publicUser(user) };
+  noteDevice(user, body.deviceHash);
+  return { token: tokenFor(user), user: publicUser(user) };
 });
 
 route('POST', '/api/auth/signup/faculty', null, async (req, body) => {
@@ -218,7 +251,7 @@ route('POST', '/api/auth/signup/faculty', null, async (req, body) => {
   const department = upper(body.department, 40);
   const section = upper(body.section, 20) === 'ALL' ? '' : upper(body.section, 20); // the class this faculty handles ('' = all classes)
   const password = String(body.password || '');
-  const codeKey = `code|${req.socket.remoteAddress}`;
+  const codeKey = `code|${clientIp(req)}`;
   checkGuesses(codeKey, 20);
   if (!sec.safeEqual(str(body.facultyCode, 100), config.facultySignupCode)) {
     failedGuess(codeKey);
@@ -229,10 +262,10 @@ route('POST', '/api/auth/signup/faculty', null, async (req, body) => {
   if (!department) throw bad('Enter your department.');
   if (password.length < 6) throw bad('Password must be at least 6 characters.');
   if (db.prepare('SELECT id FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'This email is already registered. Please log in.');
-  const r = db.prepare(`INSERT INTO users (role, name, email, department, section, password_hash, device_hash) VALUES ('faculty', ?, ?, ?, ?, ?, ?)`)
-    .run(name, email, department, section, sec.hashPassword(password), str(body.deviceHash, 128));
+  const r = db.prepare(`INSERT INTO users (role, name, email, department, section, password_hash, device_hash, created_at) VALUES ('faculty', ?, ?, ?, ?, ?, ?, ?)`)
+    .run(name, email, department, section, sec.hashPassword(password), str(body.deviceHash, 128), sqlNow());
   const user = getUser(Number(r.lastInsertRowid));
-  return { token: sec.signToken({ uid: user.id, role: user.role, tv: user.token_version }), user: publicUser(user) };
+  return { token: tokenFor(user), user: publicUser(user) };
 });
 
 route('POST', '/api/auth/login', null, async (req, body) => {
@@ -249,7 +282,8 @@ route('POST', '/api/auth/login', null, async (req, body) => {
   }
   guesses.delete(loginKey);
   if (body.deviceHash) db.prepare('UPDATE users SET device_hash = ? WHERE id = ?').run(str(body.deviceHash, 128), user.id);
-  return { token: sec.signToken({ uid: user.id, role: user.role, tv: user.token_version }), user: publicUser(user) };
+  noteDevice(user, body.deviceHash);
+  return { token: tokenFor(user), user: publicUser(user) };
 });
 
 route('GET', '/api/me', 'any', (req, body, user) => ({ user: publicUser(user), window: windowStatus() }));
@@ -356,6 +390,7 @@ function presenceChecks(user, body, mode) {
     .run(user.id, ctx.sessionId, nowIso(), result, reason || null, deviceHash, num(body.lat), num(body.lng), num(body.accuracy));
   ctx.finish = (result, reason, extra = {}) => { log(result, reason); return { status: result, reason: reason || '', checks: ctx.checks, ...extra }; };
   const fail = (reason) => { ctx.error = ctx.finish('REJECTED', reason); return ctx; };
+  noteDevice(user, deviceHash);
 
   // 1. Time window (server clock)
   if (!w.open) return fail(`Attendance can be marked only between ${w.start} and ${w.end}. Server time now: ${w.serverTime.slice(0, 5)}.`);
@@ -463,7 +498,11 @@ route('POST', '/api/student/attendance', 'student', (req, body, user) => {
   if (deviceHash) {
     const other = db.prepare('SELECT a.student_id, u.register_no FROM attendance a JOIN users u ON u.id = a.student_id WHERE a.date = ? AND a.device_hash = ? AND a.student_id != ? LIMIT 1')
       .get(w.today, deviceHash, user.id);
-    if (other) { status = 'FLAGGED'; otherId = other.student_id; flagReason = `Same phone already used today by ${other.register_no}`; }
+    if (other) { status = 'FLAGGED'; otherId = other.student_id; flagReason = `Same phone already used today by ${other.register_no}`; } else {
+      // Another student logged in or checked in on this phone recently: one phone, two accounts -> the faculty decides
+      const others = otherPhoneUsers(deviceHash, user.id);
+      if (others.length) { status = 'FLAGGED'; otherId = others[0].id; flagReason = `This phone is also used by ${others.map((o) => o.register_no).join(', ')}`; }
+    }
   } else {
     status = 'FLAGGED'; flagReason = 'Device ID missing';
   }
@@ -573,8 +612,8 @@ route('GET', '/api/faculty/classrooms', 'faculty', () => ({ classrooms: db.prepa
 
 route('POST', '/api/faculty/classrooms', 'faculty', (req, body, user) => {
   const r = roomInput(body);
-  const res = db.prepare('INSERT INTO classrooms (name, lat, lng, radius_m, max_accuracy_m, bssids, created_by, fence, wifi_check) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), user.id, fenceText(r.fence), r.wifiCheck ? 1 : 0);
+  const res = db.prepare('INSERT INTO classrooms (name, lat, lng, radius_m, max_accuracy_m, bssids, created_by, fence, wifi_check, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(r.name, r.lat, r.lng, r.radiusM, r.maxAccuracyM, JSON.stringify(r.bssids), user.id, fenceText(r.fence), r.wifiCheck ? 1 : 0, sqlNow());
   return { classroom: roomOut(db.prepare('SELECT * FROM classrooms WHERE id = ?').get(Number(res.lastInsertRowid))) };
 });
 
@@ -627,18 +666,28 @@ route('GET', '/api/faculty/sections', 'faculty', (req, body, user) => ({
     : db.prepare("SELECT DISTINCT section FROM users WHERE role = 'student' AND section != '' ORDER BY section").all().map((r) => r.section),
 }));
 
+// Students on approved OD on [date] who did not check in (not present, not in review): they are not expected in class
+function onDutyOnly(date, section = null) {
+  const sql = `SELECT COUNT(DISTINCT o.student_id) AS n FROM od_requests o JOIN users u ON u.id = o.student_id
+    WHERE o.status = 'APPROVED' AND o.from_date <= ? AND o.to_date >= ?${section ? ' AND u.section = ?' : ''}
+      AND NOT EXISTS (SELECT 1 FROM attendance a WHERE a.student_id = o.student_id AND a.date = ? AND a.status IN ('PRESENT', 'FLAGGED'))`;
+  return db.prepare(sql).get(...[date, date, ...(section ? [section] : []), date]).n;
+}
+
 function sessionOut(s) {
   const room = db.prepare('SELECT name FROM classrooms WHERE id = ?').get(s.classroom_id);
   const counts = db.prepare("SELECT SUM(status = 'PRESENT') AS present, SUM(status = 'FLAGGED') AS flagged FROM attendance WHERE session_id = ?").get(s.id);
   const total = s.section === 'ALL'
     ? db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'student'").get().n
     : db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'student' AND section = ?").get(s.section).n;
+  const onDuty = onDutyOnly(s.date, s.section === 'ALL' ? null : s.section);
   const w = windowStatus();
   return {
     id: s.id, date: s.date, classroomId: s.classroom_id, classroom: room ? room.name : '?', section: s.section,
     startedAt: localTime(s.started_at), endedAt: s.ended_at ? localTime(s.ended_at) : null,
     active: !s.ended_at && s.date === w.today && w.open,
-    present: counts.present || 0, flagged: counts.flagged || 0, totalStudents: total,
+    // OD students are not expected in class, so they are left out of the total
+    present: counts.present || 0, flagged: counts.flagged || 0, onDuty: onDuty, totalStudents: total - onDuty,
     area: s.area ? JSON.parse(s.area) : null, // null = the classroom's saved area
     startedBy: getUser(s.faculty_id)?.name || '',
   };
@@ -666,6 +715,7 @@ route('GET', '/api/faculty/dashboard', 'faculty', (req, body, user) => {
         pendingOd: db.prepare(`SELECT COUNT(*) AS n FROM od_requests o JOIN users u ON u.id = o.student_id WHERE o.status = 'PENDING'${sec}`).get(...args).n,
         odToday: db.prepare(`SELECT COUNT(DISTINCT o.student_id) AS n FROM od_requests o JOIN users u ON u.id = o.student_id
           WHERE o.status = 'APPROVED' AND o.from_date <= ? AND o.to_date >= ?${sec}`).get(w.today, w.today, ...args).n,
+        onDutyOnly: onDutyOnly(w.today, fs), // on OD and not checked in: left out of today's class percentage
       };
     })(),
   };
@@ -895,8 +945,18 @@ route('GET', '/api/faculty/students', 'faculty', (req, body, user, p, q) => {
       for (const [a, b] of [[faces[i], faces[j]], [faces[j], faces[i]]]) twins.set(a.id, [...(twins.get(a.id) || []), b.registerNo]);
     }
   }
+  // Accounts used on one phone in the last SHARED_PHONE_DAYS days
+  const since = new Date(Date.now() - SHARED_PHONE_DAYS * 86400000).toISOString();
+  const phones = new Map();
+  for (const r of db.prepare(`SELECT a.user_id AS id, u.register_no AS other FROM device_uses a JOIN device_uses b ON b.device_hash = a.device_hash AND b.user_id != a.user_id
+    JOIN users u ON u.id = b.user_id WHERE a.last_at >= ? AND b.last_at >= ? AND u.role = 'student'`).all(since, since)) {
+    const list = phones.get(r.id) || [];
+    if (!list.includes(r.other)) list.push(r.other);
+    phones.set(r.id, list);
+  }
   const students = studentsIn(section).map((st) => ({
     id: st.id, name: st.name, registerNo: st.register_no, department: st.department, section: st.section, faceEnrolled: !!st.face_enc, sameFaceAs: twins.get(st.id) || [],
+    samePhoneAs: phones.get(st.id) || [],
     ...attendanceSummary(st, classDays, present, od), // present, od, attended, workingDays, absent, percent
   }));
   return { section, students };
@@ -907,6 +967,16 @@ route('POST', '/api/faculty/students/:id/reset-face', 'faculty', (req, body, use
   const r = db.prepare("UPDATE users SET face_enc = NULL, face_enrolled_at = NULL WHERE id = ? AND role = 'student'").run(Number(p.id));
   if (!r.changes) throw new HttpError(404, 'Student not found.');
   return { ok: true };
+});
+
+// A student forgot the password: the faculty gets a new one to tell the student. Phones logged in to the account are logged out.
+route('POST', '/api/faculty/students/:id/reset-password', 'faculty', (req, body, user, p) => {
+  assertStudentInScope(user, Number(p.id));
+  const letters = 'ABCDEFGHJKMNPQRSTUVWXYZ'; // no I, L, O (they look like 1 and 0)
+  const password = Array.from({ length: 3 }, () => letters[crypto.randomInt(letters.length)]).join('') + String(crypto.randomInt(1000, 10000));
+  const r = db.prepare("UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ? AND role = 'student'").run(sec.hashPassword(password), Number(p.id));
+  if (!r.changes) throw new HttpError(404, 'Student not found.');
+  return { ok: true, password };
 });
 
 // ---- Excel export ----
@@ -1165,8 +1235,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-if (require.main === module) {
-  server.listen(config.port, '0.0.0.0', () => {
+function start() {
+  return server.listen(config.port, '0.0.0.0', () => {
     const w = windowStatus();
     console.log('\n  Smart Attendance API is running');
     console.log(`  Local:    http://localhost:${config.port}`);
@@ -1177,5 +1247,8 @@ if (require.main === module) {
     console.log(`  Faculty signup code: ${config.facultyCodeGenerated ? 'random code saved in ' + path.join(config.dataDir, 'secrets.json') : 'taken from FACULTY_SIGNUP_CODE'}\n`);
   });
 }
+server.start = start; // used by cloud.js
+
+if (require.main === module) start();
 
 module.exports = server;

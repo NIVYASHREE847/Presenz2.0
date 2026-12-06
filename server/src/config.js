@@ -57,6 +57,8 @@ const config = {
   timeZone: process.env.TIME_ZONE || 'Asia/Kolkata',
   windowStartText: process.env.WINDOW_START || '07:20',
   windowEndText: process.env.WINDOW_END || '08:05',
+  // true when a reverse proxy on this machine (Caddy, nginx, cloudflared) passes the visitor's address in X-Forwarded-For
+  trustProxy: /^(1|true|yes|on)$/i.test(String(process.env.TRUST_PROXY || '').trim()),
   allowNoWifi: /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_NO_WIFI || '').trim()),
   faceThreshold: Number(process.env.FACE_MATCH_THRESHOLD || 0.6),
   qrWindowSeconds: Number(process.env.QR_WINDOW_SECONDS || 15),

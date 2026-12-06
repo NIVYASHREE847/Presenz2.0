@@ -20,6 +20,9 @@ body.faculty { --brand: #0B8F6A; --brand2: #14B8A6; --bg: #F1FAF6; --shadow: 0 1
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* App feel: a tap never selects text or opens a look-up (Google "Touch to Search"); typing fields stay selectable */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, select, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* touch-action is not inherited, so every element gets it: no double-tap zoom anywhere (the map sets its own) */
 *, *::before, *::after { touch-action: manipulation; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; } /* no pinch or double-tap zoom */
@@ -182,6 +185,8 @@ form p.bad:not(:empty), .card p.bad:not(:empty) { background: var(--bad-bg); pad
 .history .row span { font-weight: 550; }
 .history .row small { display: block; margin-top: 2px; color: var(--soft); font-size: 13px; font-weight: 500; }
 .tabs.four button { font-size: 14px; padding: 6px 2px; }
+.tabs.five { gap: 4px; }
+.tabs.five button { font-size: 12.5px; padding: 6px 1px; min-width: 0; line-height: 1.15; white-space: normal; }
 
 /* segmented tabs */
 .tabs { display: flex; gap: 6px; margin: 14px 0; padding: 5px; border-radius: 18px; background: color-mix(in srgb, var(--ink) 7%, transparent); }

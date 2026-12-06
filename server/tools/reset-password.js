@@ -18,3 +18,5 @@ const user = loginId.includes('@')
 if (!user) { console.log('No account found for ' + loginId); process.exit(1); }
 db.prepare('UPDATE users SET password_hash = ?, token_version = token_version + 1 WHERE id = ?').run(sec.hashPassword(password), user.id);
 console.log(`Done: password reset for ${user.name} (${user.role}, ${user.register_no || user.email}). They can log in with the new password now.`);
+// With a Turso copy (TURSO_DATABASE_URL), wait until the change has reached it
+require('../src/replica').drain().then(() => process.exit(0));

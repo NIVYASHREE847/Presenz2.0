@@ -3,6 +3,8 @@ const { DatabaseSync } = require('node:sqlite');
 const config = require('./config');
 
 const db = new DatabaseSync(config.dbFile);
+// On a host whose disk is wiped on restart (Render free), every write is also kept in Turso (see replica.js)
+if (process.env.TURSO_DATABASE_URL) require('./replica').attach(db);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 
 db.exec(`
@@ -115,5 +117,28 @@ if (!hasColumn('attendance', 'method')) db.exec("ALTER TABLE attendance ADD COLU
 if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'token_version')) {
   db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
 }
+
+// Phones each student account has used (signup, login, check-in), to catch two students using one phone
+const hadDeviceUses = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'device_uses'").get();
+db.exec(`CREATE TABLE IF NOT EXISTS device_uses (
+  device_hash TEXT NOT NULL,
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  first_at    TEXT NOT NULL,
+  last_at     TEXT NOT NULL,
+  PRIMARY KEY (device_hash, user_id)
+)`);
+if (!hadDeviceUses) { // fill it once from what is already known
+  db.exec(`INSERT OR IGNORE INTO device_uses (device_hash, user_id, first_at, last_at)
+    SELECT device_hash, id, replace(created_at, ' ', 'T') || 'Z', replace(created_at, ' ', 'T') || 'Z' FROM users WHERE role = 'student' AND device_hash IS NOT NULL AND device_hash != ''`);
+  db.exec(`INSERT INTO device_uses (device_hash, user_id, first_at, last_at)
+    SELECT device_hash, student_id, MIN(at), MAX(at) FROM attempts WHERE device_hash IS NOT NULL AND device_hash != '' GROUP BY device_hash, student_id
+    ON CONFLICT (device_hash, user_id) DO UPDATE SET first_at = MIN(first_at, excluded.first_at), last_at = MAX(last_at, excluded.last_at)`);
+}
+
+// A random id made once per database file. Login tokens carry it, so a token from an earlier (deleted) database
+// never works on a new one, even when a new account gets the same id number as the old account.
+db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('instance', ?)").run(require('node:crypto').randomBytes(12).toString('hex'));
+db.instance = db.prepare("SELECT value FROM meta WHERE key = 'instance'").get().value;
 
 module.exports = db;

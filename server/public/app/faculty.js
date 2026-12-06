@@ -62,7 +62,9 @@ export async function facultyHome() {
   const state = { OPEN: ['Attendance is OPEN', 'ok', true], NOT_STARTED: [`Opens at ${w.start}`, '', false] }[w.state] || ['Closed for today', 'bad', false];
   const start = button('Start attendance session', () => open(startPage), '', 'play');
   start.disabled = !w.open;
-  const percent = counts.students ? Math.round((counts.presentToday / counts.students) * 100) : 0;
+  // Students on OD (and not checked in) are not expected in class, so they do not lower today's percentage
+  const expected = Math.max(0, counts.students - (counts.onDutyOnly || 0));
+  const percent = expected ? Math.min(100, Math.round((counts.presentToday / expected) * 100)) : 0;
   show(
     el('div', { class: 'hello' }, avatar(user.name), el('div', {}, p(greeting() + ',', 'soft'), el('h1', {}, `Welcome, ${user.name}`))),
     p(`${user.email} · ${user.department}`, 'soft'),
@@ -71,11 +73,11 @@ export async function facultyHome() {
         el('div', {}, pill(state[0], state[1], state[2]), p(`Window ${w.start} - ${w.end} · now ${at(w.serverTime)}`, 'soft'))),
       start),
     ...(sessions.length ? [el('h2', {}, 'Today\'s sessions'), card(...sessions.map((s) => roomRow(s.active ? 'qr' : 'door', `${s.classroom} · Section ${s.section}`,
-      `${s.present} of ${s.totalStudents} present${s.flagged ? ` · ${s.flagged} to review` : ''}`,
+      `${s.present} of ${s.totalStudents} present${s.onDuty ? ` · ${s.onDuty} on OD` : ''}${s.flagged ? ` · ${s.flagged} to review` : ''}`,
       s.active ? ['LIVE', 'ok'] : ['Ended', ''], small('Open', () => open(livePage, s.id), s.active ? '' : 'ghost', s.active ? 'qr' : 'next'))))] : []),
     card(el('div', { class: 'stats' }, ring(percent, 'today'),
-      el('div', { class: 'numbers' }, p('Present today', 'soft'), el('div', { class: 'stat-big' }, countUp(el('span'), counts.presentToday), el('span', { class: 'soft' }, ` / ${counts.students}`)),
-        p(`${counts.presentToday} of ${counts.students} students present today${counts.odToday ? ` · ${counts.odToday} on duty (OD)` : ''}`, 'soft')))),
+      el('div', { class: 'numbers' }, p('Present today', 'soft'), el('div', { class: 'stat-big' }, countUp(el('span'), counts.presentToday), el('span', { class: 'soft' }, ` / ${expected}`)),
+        p(`${counts.presentToday} of ${expected} students present today${counts.odToday ? ` · ${counts.odToday} on duty (OD), not counted` : ''}`, 'soft')))),
     el('div', { class: 'tiles' },
       tile('flag', 'Flagged for review', counts.pendingFlags ? `${counts.pendingFlags} waiting` : 'All clear', () => open(flagsPage), counts.pendingFlags),
       tile('briefcase', 'On duty (OD)', counts.pendingOd ? `${counts.pendingOd} to approve` : `${counts.odToday} on duty today`, () => open(odPage), counts.pendingOd),
@@ -182,7 +184,7 @@ async function livePage(id) {
   let shownCount = 0;
   function render({ session: s, records }, announce = false) {
     if (s.present !== shownCount) { countUp(big, s.present); shownCount = s.present; }
-    heading.textContent = `of ${s.totalStudents} present${s.flagged ? ` · ${s.flagged} to review` : ''}`;
+    heading.textContent = `of ${s.totalStudents} present${s.onDuty ? ` · ${s.onDuty} on OD` : ''}${s.flagged ? ` · ${s.flagged} to review` : ''}`;
     end.hidden = !s.active;
     if (full) full.hidden = !s.active;
     list.replaceChildren(...(records.length
@@ -351,10 +353,11 @@ async function flagsPage() {
 }
 
 // ---------- records ----------
-async function recordsPage(date = '', section = 'ALL', tab = 'present') {
+async function recordsPage(date = '', section = 'ALL', tab = 'all') {
   const [d, items] = await Promise.all([api('GET', `/api/faculty/attendance?section=${encodeURIComponent(section)}${date ? '&date=' + date : ''}`), sectionItems()]);
   const od = d.od || [];
   const lists = { present: d.present, od, absent: d.absent, review: [...d.flagged, ...d.rejected] };
+  lists.all = [...d.present, ...od, ...d.flagged, ...d.rejected, ...d.absent].sort((a, b) => a.registerNo.localeCompare(b.registerNo));
   const kind = (s) => (d.present.includes(s) ? 'PRESENT' : od.includes(s) ? 'OD' : d.flagged.includes(s) ? 'FLAGGED' : d.rejected.includes(s) ? 'REJECTED' : 'ABSENT');
   const error = p('', 'bad');
   const reload = (changes = {}) => open(recordsPage, changes.date ?? d.date, changes.section ?? section, changes.tab ?? tab);
@@ -388,14 +391,14 @@ async function recordsPage(date = '', section = 'ALL', tab = 'present') {
     return [];
   };
   show(header('Attendance records', home, prettyDate(d.date)), card(dateL, dateI, ...pick.nodes),
-    el('div', { class: 'tabs four', role: 'tablist' }, ...[['present', 'Present'], ['od', 'OD'], ['absent', 'Absent'], ['review', 'Review']].map(([k, text]) => {
+    el('div', { class: 'tabs five', role: 'tablist' }, ...[['all', 'All'], ['present', 'Present'], ['od', 'OD'], ['absent', 'Absent'], ['review', 'Review']].map(([k, text]) => {
       const b = small(`${text} (${lists[k].length})`, () => reload({ tab: k }), k === tab ? '' : 'off');
       b.setAttribute('aria-pressed', String(k === tab));
       return b;
     })),
     d.sessionHeld ? null : p('No session was held on this date.', 'warn'), error,
     listCard(lists[tab].map((s) => row(s.name, detail(s), STATUS[kind(s)], ...actions(s))), 'users', 'No students in this list.'),
-    tab === 'absent' && lists.absent.length ? p('Mark present: for a student you saw in class who could not check in. Give OD: for a student away on college work.', 'soft') : null);
+    (tab === 'absent' || tab === 'all') && lists.absent.length ? p('Mark present: for a student you saw in class who could not check in. Give OD: for a student away on college work.', 'soft') : null);
 }
 
 // ---------- on duty (OD) ----------
@@ -453,14 +456,21 @@ async function studentsPage(section = 'ALL') {
   const [{ students }, items] = await Promise.all([api('GET', `/api/faculty/students?section=${encodeURIComponent(section)}`), sectionItems()]);
   const error = p('', 'bad');
   const pick = select('section', 'Section', items, section, (v) => open(studentsPage, v));
-  show(header('Students', home, `${students.length} student${students.length === 1 ? '' : 's'}`), card(...pick.nodes), error,
-    listCard(students.map((s) => row(s.name, `${s.registerNo} · Section ${s.section} · attended ${s.attended ?? s.present} of ${s.workingDays} days${s.od ? ` (${s.od} OD)` : ''}${s.faceEnrolled ? '' : ' · face not enrolled'}${s.sameFaceAs?.length ? ` · same face as ${s.sameFaceAs.join(', ')}: reset the wrong one` : ''}`,
-      s.sameFaceAs?.length ? ['Same face', 'bad'] : [`${s.percent}%`, !s.workingDays ? '' : s.percent >= 75 ? 'ok' : s.percent >= 60 ? 'warn' : 'bad'],
+  const told = p('', 'warn center'); // the new password after a reset, until the page is left
+  const resetPassword = (s) => confirmButton('Reset password', 'Tap again for a new password', (b) => run(b, error, async () => {
+    const r = await api('POST', `/api/faculty/students/${s.id}/reset-password`);
+    haptic(20);
+    told.textContent = `New password for ${s.name} (${s.registerNo}): ${r.password}. Tell the student. They log in with it now.`;
+    told.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }), 'small ghost', 'key');
+  show(header('Students', home, `${students.length} student${students.length === 1 ? '' : 's'}`), card(...pick.nodes), error, told,
+    listCard(students.map((s) => row(s.name, `${s.registerNo} · Section ${s.section} · attended ${s.attended ?? s.present} of ${s.workingDays} days${s.od ? ` (${s.od} OD)` : ''}${s.faceEnrolled ? '' : ' · face not enrolled'}${s.sameFaceAs?.length ? ` · same face as ${s.sameFaceAs.join(', ')}: reset the wrong one` : ''}${s.samePhoneAs?.length ? ` · same phone as ${s.samePhoneAs.join(', ')}` : ''}`,
+      s.sameFaceAs?.length ? ['Same face', 'bad'] : s.samePhoneAs?.length ? ['Shared phone', 'warn'] : [`${s.percent}%`, !s.workingDays ? '' : s.percent >= 75 ? 'ok' : s.percent >= 60 ? 'warn' : 'bad'],
       ...(s.faceEnrolled ? [confirmButton('Reset face', 'Tap again to reset', (b) => run(b, error, async () => {
         await api('POST', `/api/faculty/students/${s.id}/reset-face`);
         toast(`Face reset for ${s.name}`, 'warn');
         await studentsPage(section);
-      }), 'small danger', 'face')] : []))), 'users', 'No students yet.'));
+      }), 'small danger', 'face')] : []), resetPassword(s))), 'users', 'No students yet.'));
 }
 
 // ---------- Excel export ----------

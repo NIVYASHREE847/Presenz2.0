@@ -18,3 +18,7 @@ ios/build/
 ios/Payload/
 ios/Presenz/Info.plist
 *.ipa
+
+# Deploy package (holds a copy of server/.env)
+deploy/oracle/upload/
+server/test/*.tmp.js
