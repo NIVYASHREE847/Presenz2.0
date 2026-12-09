@@ -6,7 +6,7 @@
   --sky: #9FD6F5; --lilac: #CDB8F5; --lilac-l: #E9DFFC; --lilac-d: #6D4BD1;
   --brand: #2F8FCB; --brand2: #9B7BE6; --ink: #0E1B2B; --soft: #6B7385; --line: rgba(14, 27, 43, .08);
   --bg: #F4F2FA; --card: rgba(255, 255, 255, .96); --field: #EEEAF8; --field-line: transparent;
-  --pill: #0E1B2B; --pill-text: #fff; --accent: var(--lilac-d);
+  --pill: #0E1B2B; --pill-text: #fff; --accent: var(--lilac-d); --accent2: #1E6E9C;
   --ok: #1E7A4C; --ok-bg: #DDF7E9; --bad: #B23A2B; --bad-bg: #FFE3DE; --warn: #7A5A00; --warn-bg: #FFF1C2; --od: #6D4BD1; --od-bg: #EDE5FD;
   --radius: 26px; --ease: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.34, 1.56, .64, 1);
   --shadow: 0 1px 2px rgba(14, 27, 43, .04), 0 16px 36px -18px rgba(47, 60, 110, .28);
@@ -19,7 +19,7 @@ body { --link: var(--lilac-d); }
 body.faculty { --brand: #6D4BD1; --brand2: #2F8FCB; }
 @media (prefers-color-scheme: dark) {
   :root { --ink: #EEF1F7; --soft: #9AA6B8; --line: rgba(255, 255, 255, .09); --bg: #0B1422; --card: rgba(21, 34, 52, .96); --field: #1B2B40; --field-line: transparent;
-    --pill: #EEF1F7; --pill-text: #0E1B2B; --accent: var(--lilac);
+    --pill: #EEF1F7; --pill-text: #0E1B2B; --accent: var(--lilac); --accent2: #8FD3EE;
     --ok: #7FE0AE; --ok-bg: rgba(46, 204, 128, .16); --bad: #FF9E90; --bad-bg: rgba(255, 120, 100, .16); --warn: #FFD866; --warn-bg: rgba(255, 210, 80, .16);
     --od: #CDB8F5; --od-bg: rgba(155, 123, 230, .22);
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 16px 40px -18px rgba(0, 0, 0, .7); }
@@ -44,7 +44,7 @@ body::after { top: -40vmax; right: -45vmax; background: radial-gradient(closest-
 main { max-width: 540px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom)); }
 h1, h2, .big, .stat-big, .brand strong { font-family: var(--display); }
 h1 { font-size: 30px; line-height: 1.1; letter-spacing: -.035em; margin: 10px 0 4px; font-weight: 700; }
-em.serif, h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; color: var(--accent); }
+em.serif, h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; color: var(--accent2); }
 h2 { font-size: 19px; margin: 22px 4px 8px; }
 p { margin: 6px 0; } .soft { color: var(--soft); font-size: 15px; } .center { text-align: center; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
@@ -79,7 +79,7 @@ button:active:not(:disabled) { transform: scale(.965); }
 @media (hover: hover) { button:hover:not(:disabled) { filter: brightness(1.12); } }
 button.cta { justify-content: flex-start; padding-left: 7px; }
 /* glass: see-through ink with a blur, a light rim and a soft sheen on top */
-button.cta { background: linear-gradient(180deg, rgba(255, 255, 255, .30), rgba(255, 255, 255, .02) 58%), linear-gradient(115deg, rgba(36, 120, 178, .78), rgba(98, 64, 196, .8)); text-shadow: 0 1px 2px rgba(14, 27, 43, .25);
+button.cta { background: linear-gradient(180deg, rgba(255, 255, 255, .30), rgba(255, 255, 255, .02) 58%), linear-gradient(115deg, rgba(40, 132, 196, .82), rgba(46, 160, 186, .82)); text-shadow: 0 1px 2px rgba(14, 27, 43, .25);
   -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); color: #fff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 0 0 1px rgba(255, 255, 255, .14), 0 18px 34px -18px rgba(14, 27, 43, .65); }
 @media (prefers-color-scheme: dark) { button.cta { background: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04) 60%), rgba(255, 255, 255, .1); } }
@@ -136,7 +136,7 @@ form p.bad:not(:empty), .card p.bad:not(:empty) { background: var(--bad-bg); pad
 .switch[data-role="student"] .switch-btn:first-child, .switch[data-role="faculty"] .switch-btn:last-child { color: var(--pill-text); }
 
 /* login (as in the Pulse design): sky-to-lilac top, greeting, then everything on a white sheet from the bottom */
-body.auth-page { background: linear-gradient(180deg, #B5DFF8 0%, #D8CCF8 46%, #E9E2FB 100%); }
+body.auth-page { background: linear-gradient(180deg, #B8E0F8 0%, #CFEDF3 46%, #E8F4F7 100%); }
 body.auth-page::before { opacity: .55; background: radial-gradient(closest-side, #fff, transparent); }
 body.auth-page::after { opacity: .5; }
 body.auth-page main { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; padding-bottom: 0; }
