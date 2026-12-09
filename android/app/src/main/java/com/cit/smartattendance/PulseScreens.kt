@@ -57,15 +57,21 @@ fun pulseTitle(context: Context, plain: String, fancy: String): CharSequence {
     }
 }
 
-/** Glass buttons sink a little under the finger and spring back. */
+/** Glass buttons: a pill-shaped shadow, and they sink a little under the finger and spring back. */
 @SuppressLint("ClickableViewAccessibility")
-fun View.pressScale() = setOnTouchListener { v, e ->
+fun View.pressScale() {
+    outlineProvider = object : android.view.ViewOutlineProvider() {
+        override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, v.height / 2f)
+    }
+    if (android.os.Build.VERSION.SDK_INT >= 28) outlineSpotShadowColor = 0xFF0E1B2B.toInt()
+    setOnTouchListener { v, e ->
     when (e.actionMasked) {
         MotionEvent.ACTION_DOWN -> v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(110).start()
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
             v.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(OvershootInterpolator(3f)).start()
     }
     false
+    }
 }
 
 /** Light status-bar icons on the light Pulse background. */
