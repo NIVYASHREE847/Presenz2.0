@@ -34,8 +34,8 @@
         </activity>
 
         <!-- Common screens -->
-        <activity android:name=".WelcomeActivity" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".LoginActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".WelcomeActivity" android:theme="@style/Theme.SmartAttendance.Pulse" />
+        <activity android:name=".LoginActivity" android:theme="@style/Theme.SmartAttendance.Pulse" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".StudentSignupActivity" android:theme="@style/Theme.SmartAttendance.Student" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".FacultySignupActivity" android:theme="@style/Theme.SmartAttendance.Faculty" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".FaceCaptureActivity" android:theme="@style/Theme.SmartAttendance.Student" android:screenOrientation="portrait" />

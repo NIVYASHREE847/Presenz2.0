@@ -87,7 +87,7 @@ open class BaseActivity : AppCompatActivity() {
                 if (e.code == 401) {
                     Prefs.logout()
                     toast("Please log in again.")
-                    goTo(WelcomeActivity::class.java, clearTask = true)
+                    goTo(LoginActivity::class.java, clearTask = true)
                 } else if (onError != null) {
                     onError(e)
                 } else {
@@ -169,7 +169,7 @@ open class BaseActivity : AppCompatActivity() {
     fun logoutWithConfirm() {
         confirm("Log out?", "You will need to log in again on this phone.", "Log out") {
             Prefs.logout()
-            goTo(WelcomeActivity::class.java, clearTask = true)
+            goTo(LoginActivity::class.java, clearTask = true)
         }
     }
 
