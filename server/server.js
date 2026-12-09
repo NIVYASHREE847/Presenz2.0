@@ -10,6 +10,7 @@ const sec = require('./src/security');
 const { localParts, windowStatus, isValidDate, addDays } = require('./src/time');
 const { buildXlsx, S } = require('./src/xlsx');
 const { serveStatic } = require('./src/static');
+const { verifyGoogleToken } = require('./src/google');
 
 // ------------------------------------------------------------------ helpers
 class HttpError extends Error {
@@ -284,6 +285,39 @@ route('POST', '/api/auth/login', null, async (req, body) => {
   if (body.deviceHash) db.prepare('UPDATE users SET device_hash = ? WHERE id = ?').run(str(body.deviceHash, 128), user.id);
   noteDevice(user, body.deviceHash);
   return { token: tokenFor(user), user: publicUser(user) };
+});
+
+// ------------------------------------------------------------------ Continue with Google
+// The page signs in with Google through Firebase and sends the ID token; the server checks it itself.
+// Faculty are found by their email. Students first link their college Google account (POST /api/student/google).
+route('GET', '/api/auth/google/config', null, () => {
+  const g = config.google;
+  return g ? { enabled: true, domain: g.domain, apiKey: g.apiKey, authDomain: g.authDomain, projectId: g.projectId, appId: g.appId } : { enabled: false };
+});
+async function googleEmail(body) {
+  if (!config.google) throw new HttpError(404, 'Google sign-in is turned off.');
+  try { return (await verifyGoogleToken(body.idToken, config.google)).email; } catch (e) { throw new HttpError(401, e.message); }
+}
+route('POST', '/api/auth/google', null, async (req, body) => {
+  const role = body.role === 'faculty' ? 'faculty' : 'student';
+  const email = await googleEmail(body);
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!user) {
+    throw new HttpError(404, role === 'faculty'
+      ? `No faculty account uses ${email}. Create an account first.`
+      : `${email} is not linked yet. Log in with your register number once, then tap "Link Google account" on your home page.`);
+  }
+  if (user.role !== role) throw new HttpError(409, `${email} is a ${user.role} account. Switch to ${user.role === 'faculty' ? 'Faculty' : 'Student'} above.`);
+  if (body.deviceHash) db.prepare('UPDATE users SET device_hash = ? WHERE id = ?').run(str(body.deviceHash, 128), user.id);
+  noteDevice(user, body.deviceHash);
+  return { token: tokenFor(user), user: publicUser(user) };
+});
+route('POST', '/api/student/google', 'student', async (req, body, user) => {
+  const email = await googleEmail(body);
+  const other = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  if (other && other.id !== user.id) throw new HttpError(409, `${email} is already linked to another account.`);
+  db.prepare('UPDATE users SET email = ? WHERE id = ?').run(email, user.id);
+  return { user: publicUser(getUser(user.id)) };
 });
 
 route('GET', '/api/me', 'any', (req, body, user) => ({ user: publicUser(user), window: windowStatus() }));

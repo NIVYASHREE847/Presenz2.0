@@ -130,7 +130,29 @@ form p.bad:not(:empty), .card p.bad:not(:empty) { background: var(--bad-bg); pad
 .switch-btn { z-index: 1; margin: 0; min-height: 46px; border-radius: 999px; background: transparent; color: var(--soft); box-shadow: none; transition: color .3s; }
 .switch[data-role="student"] .switch-btn:first-child, .switch[data-role="faculty"] .switch-btn:last-child { color: var(--pill-text); }
 
-/* login: big greeting on the coloured glow, then the form on a white sheet */
+/* login (as in the Pulse design): sky-to-lilac top, greeting, then everything on a white sheet from the bottom */
+body.auth-page { background: linear-gradient(180deg, #B5DFF8 0%, #D8CCF8 46%, #E9E2FB 100%); }
+body.auth-page::before { opacity: .55; background: radial-gradient(closest-side, #fff, transparent); }
+body.auth-page::after { opacity: .5; }
+body.auth-page main { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; padding-bottom: 0; }
+body.auth-page .auth-hero p { color: color-mix(in srgb, var(--ink) 72%, transparent); }
+body.auth-page form.card.auth { flex: 1; margin: 18px -18px 0; padding: 26px 22px calc(26px + env(safe-area-inset-bottom)); border: 0; border-radius: 40px 40px 0 0;
+  background: var(--card); box-shadow: 0 -20px 40px -30px rgba(14, 27, 43, .35); }
+body.auth-page form.card.auth ~ * { display: none; } /* tips under the form would sit outside the sheet */
+@media (min-width: 600px) { body.auth-page form.card.auth { flex: none; margin: 18px 0 40px; border-radius: 36px; } body.auth-page main { justify-content: center; } }
+@media (prefers-color-scheme: dark) { body.auth-page { background: linear-gradient(180deg, #13314A 0%, #2A2150 50%, var(--bg) 100%); } }
+form.card.auth .switch { background: var(--field); border: 0; margin-bottom: 16px; }
+button.google { min-height: 56px; margin: 0; border-radius: 20px; background: var(--card); color: var(--ink); border: 1.5px solid var(--line); box-shadow: none; font-weight: 700; }
+button.google .g { display: grid; place-items: center; }
+button.google.busy::after { border-color: color-mix(in srgb, var(--ink) 25%, transparent); border-top-color: var(--ink); }
+.card > button.google { margin-top: 12px; }
+.or { display: flex; align-items: center; gap: 12px; margin: 18px 0 2px; color: var(--soft); font-size: 13px; font-weight: 500; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+button.cta.end { justify-content: space-between; padding: 7px 7px 7px 26px; border-radius: 24px; }
+button.cta.end > .icon { order: 2; }
+button.cta.end .label { font-family: var(--display); font-size: 18px; font-weight: 600; }
+button.cta.end:not(.busy)::after { display: none; }
+input::placeholder { color: color-mix(in srgb, var(--soft) 70%, transparent); }
 .auth-hero { padding: 6px 4px 8px; }
 .auth-hero .mark { display: flex; align-items: center; gap: 10px; margin: 8px 0 34px; font: 800 22px/1 var(--display); letter-spacing: -.05em; }
 .auth-hero .mark i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--pill); color: var(--sky); }

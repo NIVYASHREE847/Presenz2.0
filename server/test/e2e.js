@@ -84,7 +84,20 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
 (async () => {
   const tz = 'Asia/Kolkata';
   const nowMin = tzNowParts(tz);
-  const openEnv = { TIME_ZONE: tz, WINDOW_START: toHHMM(nowMin - 5), WINDOW_END: toHHMM(nowMin + 30) };
+  // Google sign-in: the server trusts a test key, and the tests sign their own Firebase-style tokens with it
+  const crypto = require('node:crypto');
+  const gKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const badKey = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const GOOGLE_TEST_JWKS = JSON.stringify({ keys: [{ ...gKey.publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' }] });
+  const gToken = (email, { key = gKey.privateKey, aud = 'smart-attendance-system-a42b9', exp = 3600, provider = 'google.com', verified = true } = {}) => {
+    const t = Math.floor(Date.now() / 1000);
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const head = b64({ alg: 'RS256', kid: 'k1', typ: 'JWT' });
+    const body = b64({ iss: 'https://securetoken.google.com/' + aud, aud, sub: 'u-' + email, iat: t - 10, exp: t + exp, email, email_verified: verified, firebase: { sign_in_provider: provider } });
+    return `${head}.${body}.${crypto.sign('RSA-SHA256', Buffer.from(head + '.' + body), key).toString('base64url')}`;
+  };
+  const googleEnv = { GOOGLE_TEST_JWKS, GOOGLE_EMAIL_DOMAIN: 'cit.edu' };
+  const openEnv = { TIME_ZONE: tz, WINDOW_START: toHHMM(nowMin - 5), WINDOW_END: toHHMM(nowMin + 30), ...googleEnv };
   const closedEnv = { TIME_ZONE: tz, WINDOW_START: toHHMM(nowMin + 60), WINDOW_END: toHHMM(nowMin + 90) };
   if (nowMin < 10 || nowMin > 1300) { console.log('Run the test between 00:10 and 21:40 local time.'); process.exit(0); }
 
@@ -121,6 +134,40 @@ function ok(cond, msg) { assert.ok(cond, msg); passed++; console.log('  ✓ ' + 
     ok(r.status === 200 && r.data.user.role === 'student', 'student login ok');
     r = await A('GET', '/api/faculty/dashboard', null, T1);
     ok(r.status === 403, 'student cannot call faculty API');
+
+    // Continue with Google
+    r = await A('GET', '/api/auth/google/config');
+    ok(r.data.enabled === true && r.data.domain === 'cit.edu' && r.data.projectId, 'Google sign-in config is published');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@cit.edu', { key: badKey.privateKey }) });
+    ok(r.status === 401, 'Google token with a forged signature is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@cit.edu', { aud: 'other-project' }) });
+    ok(r.status === 401, 'Google token for another Firebase project is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@cit.edu', { exp: -60 }) });
+    ok(r.status === 401, 'expired Google token is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@cit.edu', { provider: 'password' }) });
+    ok(r.status === 401, 'a non-Google Firebase sign-in is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@cit.edu', { verified: false }) });
+    ok(r.status === 401, 'Google account without a verified email is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@gmail.com') });
+    ok(r.status === 401 && /cit\.edu/.test(r.data.error), 'Google account outside the college domain is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: 'not.a.token' });
+    ok(r.status === 401, 'garbage Google token is rejected');
+    r = await A('POST', '/api/auth/google', { role: 'faculty', idToken: gToken('priya@cit.edu'), deviceHash: 'fac-dev' });
+    ok(r.status === 200 && r.data.user.role === 'faculty' && r.data.user.email === 'priya@cit.edu', 'faculty logs in with Google by email');
+    r = await A('POST', '/api/auth/google', { role: 'student', idToken: gToken('priya@cit.edu') });
+    ok(r.status === 409, 'a faculty Google account cannot log in as a student');
+    r = await A('POST', '/api/auth/google', { role: 'student', idToken: gToken('24cs0616@cit.edu') });
+    ok(r.status === 404 && /not linked/.test(r.data.error), 'unlinked student Google account gets "link first"');
+    r = await A('POST', '/api/student/google', { idToken: gToken('24cs0616@cit.edu') });
+    ok(r.status === 401, 'linking Google needs a student login');
+    r = await A('POST', '/api/student/google', { idToken: gToken('priya@cit.edu') }, T1);
+    ok(r.status === 409, "a student cannot link a faculty member's Google account");
+    r = await A('POST', '/api/student/google', { idToken: gToken('24cs0616@cit.edu') }, F);
+    ok(r.status === 403, 'faculty cannot use the student link route');
+    r = await A('POST', '/api/student/google', { idToken: gToken('24cs0616@cit.edu') }, T1);
+    ok(r.status === 200 && r.data.user.email === '24cs0616@cit.edu', 'student links their college Google account');
+    r = await A('POST', '/api/auth/google', { role: 'student', idToken: gToken('24cs0616@cit.edu'), deviceHash: 'dev-1' });
+    ok(r.status === 200 && r.data.user.registerNo === '24CS0616', 'linked student logs in with Google');
 
     // Class-wise faculty: a faculty of section M sees only section M students
     r = await A('POST', '/api/auth/signup/faculty', { name: 'Dr M', email: 'm@cit.edu', department: 'CSE', section: 'm', password: 'secret1', facultyCode: 'TEST-CODE' });

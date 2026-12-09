@@ -167,9 +167,9 @@ export function setTheme(role) {
   document.body.classList.toggle('faculty', role === 'faculty');
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', matchMedia('(prefers-color-scheme: dark)').matches ? '#0B1422' : '#F4F2FA');
 }
-/** The small Presenz word mark: a tick in an ink circle. */
+/** The small logo: a tick in an ink circle (no product name, on purpose). */
 export function mark() {
-  return el('div', { class: 'mark' }, el('i', {}, icon('check')), el('span', {}, 'presenz'));
+  return el('div', { class: 'mark', role: 'img', ariaLabel: 'Attendance' }, el('i', {}, icon('check')));
 }
 /** Big two-line title: plain words, then serif italic words. */
 export function bigTitle(plain, fancy) {
@@ -212,6 +212,7 @@ let shown = 0;
 let still = false; // true while a page is drawn again with newer data: no animation, same scroll position
 export const goingBack = () => { direction = 'back'; };
 export function show(...nodes) {
+  document.body.classList.remove('auth-page'); // the login pages set it again after drawing
   cancel.abort();
   cancel = new AbortController();
   const items = nodes.filter((n) => n !== null && n !== undefined && n !== false);
@@ -394,22 +395,23 @@ export function field(key, label, { lead, ...props } = {}) {
  * [submit] is the button text, or { text, icon, sheet }: icon = a pill button with the icon in a circle, sheet = the login look.
  */
 export function form(head, fields, submitText, onSubmit, ...extra) {
-  const { text, icon: iconName, sheet } = typeof submitText === 'string' ? { text: submitText } : submitText;
+  const { text, icon: iconName, sheet, before = [], after = [] } = typeof submitText === 'string' ? { text: submitText } : submitText;
   const inputs = {};
   const error = p('', 'bad');
-  const submit = el('button', { type: 'submit', class: iconName ? 'cta' : '' }, iconName ? icon(iconName) : null, el('span', { class: 'label' }, text));
+  const submit = el('button', { type: 'submit', class: iconName ? (sheet ? 'cta end' : 'cta') : '' }, iconName ? icon(iconName) : null, el('span', { class: 'label' }, text));
   const f = el('form', { class: sheet ? 'card auth' : 'card', on: { submit: (e) => {
     e.preventDefault();
     const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.dataset.secret ? i.value : i.value.trim()]));
     run(submit, error, () => onSubmit(values));
   } } });
+  f.append(...before.filter(Boolean));
   for (const [key, label, props] of fields) {
     const [l, input, node] = field(key, label, props);
     if (props?.type === 'password') input.dataset.secret = '1';
     inputs[key] = input;
     f.append(l, node);
   }
-  f.append(error, submit);
+  f.append(error, submit, ...after.filter(Boolean));
   show(...(typeof head === 'string' ? [el('h1', {}, head)] : head), f, ...extra);
 }
 export function select(key, label, items, chosen, onChange = () => {}) {
@@ -537,4 +539,47 @@ function installGuide(d) {
   signal().addEventListener('abort', close, { once: true }); // the page changed
   document.body.append(back);
   haptic(10);
+}
+
+// ---------- Continue with Google (Firebase, loaded only when tapped) ----------
+let googleSettings = null;
+/** { enabled, domain, ... } from the server. Google blocks sign-in inside app web views, so it is off in the iPhone app. */
+export function googleConfig() {
+  googleSettings ??= inIosApp() ? Promise.resolve({ enabled: false })
+    : fetch('/api/auth/google/config').then((r) => r.json()).catch(() => ({ enabled: false }));
+  return googleSettings;
+}
+/** Opens the Google account picker and returns a Firebase ID token for the server to check. */
+export async function googleIdToken() {
+  const c = await googleConfig();
+  if (!c.enabled) throw new Error('Google sign-in is not available here.');
+  const v = '11.0.2';
+  const [{ initializeApp, getApps }, { getAuth, GoogleAuthProvider, signInWithPopup, signOut }] = await Promise.all([
+    import(`https://www.gstatic.com/firebasejs/${v}/firebase-app.js`), import(`https://www.gstatic.com/firebasejs/${v}/firebase-auth.js`)]);
+  const app = getApps()[0] || initializeApp({ apiKey: c.apiKey, authDomain: c.authDomain, projectId: c.projectId, appId: c.appId });
+  const auth = getAuth(app);
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ hd: c.domain, prompt: 'select_account' }); // only narrows the list; the server checks the domain
+  try {
+    const cred = await signInWithPopup(auth, provider);
+    return await cred.user.getIdToken();
+  } catch (e) {
+    const why = { 'auth/popup-closed-by-user': 'Google sign-in was closed.', 'auth/cancelled-popup-request': 'Google sign-in was closed.',
+      'auth/popup-blocked': 'Allow pop-ups for this site, then try again.',
+      'auth/unauthorized-domain': 'This website is not yet allowed for Google sign-in (Firebase: Authorized domains).' }[e.code];
+    throw new Error(why || 'Google sign-in failed. Try again.');
+  } finally {
+    signOut(auth).catch(() => {}); // the app keeps its own login; Google only proves the email
+  }
+}
+const GOOGLE_G = '<svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>';
+/**
+ * "Continue with Google": gets a Google ID token, then [send]s it to the server. Hidden when Google sign-in is off.
+ * [error] is the paragraph that shows problems.
+ */
+export function googleButton(text, send, error) {
+  const b = el('button', { type: 'button', class: 'google' }, el('span', { class: 'g', innerHTML: GOOGLE_G }), el('span', { class: 'label' }, text));
+  b.addEventListener('click', () => run(b, error, async () => send(await googleIdToken())));
+  googleConfig().then((c) => { if (!c.enabled) b.remove(); });
+  return b;
 }

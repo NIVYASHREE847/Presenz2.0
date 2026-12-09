@@ -1,7 +1,7 @@
 // Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
 import { scanQr, captureFace, prefetchModels } from './face.js';
 import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
-  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run, mark, bigTitle } from './ui.js';
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run, mark, bigTitle, googleButton, googleConfig } from './ui.js';
 import { facultyLogin, facultyHome } from './faculty.js';
 
 // ---------- first start: three short slides ----------
@@ -75,15 +75,23 @@ function onboarding() {
 function login(message) {
   setTheme('student');
   localStorage.setItem('role', 'student');
-  form([el('div', { class: 'auth-hero' }, mark(), bigTitle('Welcome', 'back'), p('Log in to mark your morning attendance.')), roleSwitch('student', () => facultyLogin())], [
-    ['loginId', 'Register number', { autocapitalize: 'characters', autocomplete: 'username', lead: 'idcard' }],
-    ['password', 'Password', { type: 'password', autocomplete: 'current-password', lead: 'lock' }],
-  ], { text: 'Log in', icon: 'arrow', sheet: true }, async (v) => {
+  const googleError = p('', 'bad');
+  form([el('div', { class: 'auth-hero' }, mark(), bigTitle('Welcome', 'back'), p('Sign in to mark your morning attendance.'))], [
+    ['loginId', 'Register number', { autocapitalize: 'characters', autocomplete: 'username', lead: 'idcard', placeholder: '24CS0616' }],
+    ['password', 'Password', { type: 'password', autocomplete: 'current-password', lead: 'lock', placeholder: '••••••••' }],
+  ], { text: 'Sign in', icon: 'arrow', sheet: true,
+    before: [message ? p(message, 'warn center') : null, roleSwitch('student', () => facultyLogin()),
+      googleButton('Continue with Google', async (idToken) => {
+        session.save(await api('POST', '/api/auth/google', { role: 'student', idToken, deviceHash: deviceId() }));
+        await home();
+      }, googleError), googleError, el('div', { class: 'or' }, el('span', {}, 'or with register number'))],
+    after: [el('div', { class: 'after-form' }, el('button', { type: 'button', class: 'plain', on: { click: signup } }, 'New here?', el('b', {}, 'Create account')))],
+  }, async (v) => {
     const r = await api('POST', '/api/auth/login', { role: 'student', ...v, deviceHash: deviceId() });
     session.save(r);
     await home();
-  }, el('div', { class: 'after-form' }, el('button', { type: 'button', class: 'plain', on: { click: signup } }, 'New here?', el('b', {}, 'Create an account'))),
-  message ? p(message, 'warn center') : null, installCard());
+  });
+  document.body.classList.add('auth-page');
 }
 function signup() {
   whenIdle(prefetchModels, 800); // start the download while the form is filled in
@@ -168,6 +176,7 @@ async function home(fresh) {
       toast('Face saved');
       await home();
     }, goHome), 'ghost', 'face'),
+    user.email ? null : linkGoogleCard(),
     card(el('div', { class: 'stats' }, ring(stats.percent, 'attendance'),
       el('div', { class: 'numbers' }, p('Your attendance', 'soft'), p(`${stats.attended ?? stats.present} of ${stats.workingDays} days`, 'big'),
         stats.od ? p(`${stats.present} in class + ${stats.od} on duty (OD)`, 'soft') : null,
@@ -211,6 +220,19 @@ async function watchReview(stop, onDecided) {
   }
 }
 const goHome = () => open(home);
+// Students sign in with a register number; linking their college Google account once lets them use "Continue with Google".
+function linkGoogleCard() {
+  const error = p('', 'bad');
+  const box = card(el('div', { class: 'status' }, el('span', { class: 'bubble' }, icon('sparkle')),
+    el('div', {}, el('strong', {}, 'Sign in faster with Google'), p('Link your college Google account once.', 'soft'))),
+  error, googleButton('Link Google account', async (idToken) => {
+    await api('POST', '/api/student/google', { idToken });
+    toast('Google account linked');
+    await home();
+  }, error));
+  googleConfig().then((c) => { if (!c.enabled) box.remove(); });
+  return box;
+}
 
 // ---------- on duty (OD) ----------
 // Away for college work (an event, a sports meet...)? Ask your faculty for OD. Approved OD days count as attended.

@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const config = require('./config');
 
 const ROOT = path.join(__dirname, '..', 'public', 'app');
 const TYPES = {
@@ -32,7 +33,10 @@ async function load(entry) {
 }
 
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: https://tile.openstreetmap.org; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  // Google sign-in (Firebase) loads its script from gstatic, talks to Google's auth APIs and uses a hidden frame on the auth domain
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com; img-src 'self' data: https://tile.openstreetmap.org; media-src 'self' blob:; "
+    + "connect-src 'self' blob: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; worker-src 'self' blob:; "
+    + `frame-src https://${config.google?.authDomain || 'none.invalid'} https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(self), geolocation=(self)',
