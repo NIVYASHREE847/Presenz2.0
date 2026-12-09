@@ -1,21 +1,89 @@
 // Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
 import { scanQr, captureFace, prefetchModels } from './face.js';
 import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
-  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run } from './ui.js';
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run, mark, bigTitle } from './ui.js';
 import { facultyLogin, facultyHome } from './faculty.js';
+
+// ---------- first start: three short slides ----------
+function onboarding() {
+  setTheme('student');
+  const finish = () => { localStorage.setItem('onboarded', '1'); haptic(10); login(); };
+  const at = (style, node) => { node.style = style; return node; };
+  const chip = (iconName, text, bg, color) => el('span', { class: 'chip' }, at(`background:${bg};color:${color}`, el('i', {}, icon(iconName))), text);
+  const windowText = el('span', {}, 'in the morning window');
+  const from = el('b', {}, '7:50');
+  const to = el('small', {}, 'Morning window');
+  const slides = [
+    [el('div', { class: 'art' },
+      at('left:6%;top:40px;transform:rotate(-13deg)', el('div', { class: 'pass back' })),
+      at('right:6%;top:22px;transform:rotate(9deg)', el('div', { class: 'pass mid' })),
+      at('left:calc(50% - 115px);top:30px;transform:rotate(-3deg)', el('div', { class: 'pass front' },
+        el('small', {}, 'Student pass'), el('strong', {}, 'Morning', el('br'), 'attendance'), p('II CSE – A · Room 204', 'soft'),
+        el('div', { class: 'cut' }), el('small', {}, 'Checked in'), el('div', { class: 'time' }, '7:53'),
+        el('span', { class: 'stamp' }, icon('check'), 'PRESENT')))),
+     el('h1', {}, 'Show up. We handle the ', el('em', {}, 'register.')),
+     p('Scan the class QR and take a quick face check. Your attendance is in, in under 10 seconds.')],
+    [el('div', { class: 'art' }, el('div', { class: 'orbit' }, el('span', { class: 'ringline' }), el('div', { class: 'phone' }, el('div', {}, icon('qr'))),
+      at('left:0;top:14%', chip('qr', 'QR scanned', 'var(--sky)', '#0E1B2B')),
+      at('right:0;top:44%', chip('pin', 'In the room', 'var(--ok-bg)', 'var(--ok)')),
+      at('left:4%;bottom:8%', chip('face', 'Face matched', 'var(--lilac-l)', 'var(--lilac-d)')))),
+     el('h1', {}, 'Scan. Smile. ', el('em', {}, 'Done.')),
+     p('Three quiet checks: the class QR, your place in the room and your face. Nobody can mark for a friend.')],
+    [el('div', { class: 'art' }, el('div', { class: 'clock' }, from, to)),
+     el('h1', {}, 'One check-in, ', el('em', {}, 'every morning.')),
+     el('p', {}, 'Mark your attendance ', windowText, '. The server’s clock decides, so changing your phone’s time will not help.')],
+  ].map((kids) => el('section', { class: 'onb-slide' }, ...kids));
+  // the real window from the server (it can be changed by the college)
+  fetch('/api/health').then((r) => r.json()).then(({ window: w }) => {
+    if (!w?.start) return;
+    from.textContent = w.start.replace(/^0/, '');
+    to.textContent = 'until ' + w.end.replace(/^0/, '');
+    windowText.textContent = `between ${w.start.replace(/^0/, '')} and ${w.end.replace(/^0/, '')}`;
+  }).catch(() => {});
+
+  const track = el('div', { class: 'onb-track' }, ...slides);
+  const dots = el('div', { class: 'dots', ariaHidden: 'true' }, ...slides.map(() => el('i')));
+  const back = button('', () => go(i - 1), 'round', 'back');
+  back.ariaLabel = 'Back';
+  const next = button('Next', () => (i === slides.length - 1 ? finish() : go(i + 1)), 'cta', 'arrow');
+  let i = 0;
+  function go(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    track.style.transform = `translateX(${-i * 100}%)`;
+    slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i));
+    back.hidden = i === 0;
+    next.querySelector('.label').textContent = i === slides.length - 1 ? 'Let’s start' : 'Next';
+    haptic(8);
+  }
+  let x0 = null;
+  track.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+  track.addEventListener('pointerup', (e) => {
+    if (x0 === null) return;
+    const dx = e.clientX - x0;
+    x0 = null;
+    if (Math.abs(dx) > 50) go(i + (dx < 0 ? 1 : -1));
+  });
+  show(el('div', { class: 'onb' },
+    el('div', { class: 'onb-top' }, mark(), button('Skip', finish, 'skip')),
+    track,
+    el('div', { class: 'onb-foot' }, dots, back, next)));
+  go(0);
+}
 
 // ---------- login and sign-up ----------
 function login(message) {
   setTheme('student');
   localStorage.setItem('role', 'student');
-  form([brand(), roleSwitch('student', () => facultyLogin()), el('h1', {}, 'Student login'), p('Welcome back! Log in to mark your attendance.', 'soft')], [
-    ['loginId', 'Register number', { autocapitalize: 'characters', autocomplete: 'username' }],
-    ['password', 'Password', { type: 'password', autocomplete: 'current-password' }],
-  ], 'Log in', async (v) => {
+  form([el('div', { class: 'auth-hero' }, mark(), bigTitle('Welcome', 'back'), p('Log in to mark your morning attendance.')), roleSwitch('student', () => facultyLogin())], [
+    ['loginId', 'Register number', { autocapitalize: 'characters', autocomplete: 'username', lead: 'idcard' }],
+    ['password', 'Password', { type: 'password', autocomplete: 'current-password', lead: 'lock' }],
+  ], { text: 'Log in', icon: 'arrow', sheet: true }, async (v) => {
     const r = await api('POST', '/api/auth/login', { role: 'student', ...v, deviceHash: deviceId() });
     session.save(r);
     await home();
-  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null, installCard());
+  }, el('div', { class: 'after-form' }, el('button', { type: 'button', class: 'plain', on: { click: signup } }, 'New here?', el('b', {}, 'Create an account'))),
+  message ? p(message, 'warn center') : null, installCard());
 }
 function signup() {
   whenIdle(prefetchModels, 800); // start the download while the form is filled in
@@ -223,6 +291,6 @@ function checkIn() {
 session.onExpired = (message) => (session.role === 'faculty' ? facultyLogin(message) : login(message));
 document.addEventListener('presenz:student', () => login());
 setTheme(session.role);
-if (!session.token) session.onExpired();
+if (!session.token) (localStorage.getItem('onboarded') ? session.onExpired() : onboarding());
 else if (session.role === 'faculty') open(facultyHome);
 else goHome();

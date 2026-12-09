@@ -44,6 +44,11 @@ const ICONS = {
   wifi: '<path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0M12 19h.01"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   next: '<path d="M9 5l7 7-7 7"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  mail: '<path d="M4 6h16v12H4zM4 7l8 6 8-6"/>',
+  lock: '<path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3"/>',
+  idcard: '<path d="M3 6h18v12H3zM7 15c.6-1.4 1.6-2 3-2s2.4.6 3 2M10 11a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2zM15 10h3M15 13h3"/>',
+  sun: '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2M12 20v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2 12h2M20 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeOff: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -160,7 +165,15 @@ export function prettyDate(ymd) {
 // ---------- theme and page header ----------
 export function setTheme(role) {
   document.body.classList.toggle('faculty', role === 'faculty');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', role === 'faculty' ? '#0B8F6A' : '#2563EB');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', matchMedia('(prefers-color-scheme: dark)').matches ? '#0B1422' : '#F4F2FA');
+}
+/** The small Presenz word mark: a tick in an ink circle. */
+export function mark() {
+  return el('div', { class: 'mark' }, el('i', {}, icon('check')), el('span', {}, 'presenz'));
+}
+/** Big two-line title: plain words, then serif italic words. */
+export function bigTitle(plain, fancy) {
+  return el('h1', {}, plain, ' ', el('em', {}, fancy));
 }
 export function brand() {
   return el('div', { class: 'brand' }, el('img', { src: 'icon.png', alt: '', width: 56, height: 56 }),
@@ -361,10 +374,11 @@ export async function run(btn, box, action) {
   } finally { btn.disabled = false; btn.classList.remove('busy'); }
 }
 /** A label and an input. Password inputs get a show/hide button. Returns [label, input, node to put on the page]. */
-export function field(key, label, props = {}) {
+export function field(key, label, { lead, ...props } = {}) {
   const input = el('input', { id: 'f-' + key, required: true, autocapitalize: 'off', ...props });
   const l = el('label', { htmlFor: 'f-' + key }, label);
-  if (props.type !== 'password') return [l, input, input];
+  const wrap = (node) => (lead ? el('div', { class: 'lead' }, icon(lead), node) : node);
+  if (props.type !== 'password') return [l, input, wrap(input)];
   const eye = el('button', { type: 'button', class: 'eye', ariaLabel: 'Show password' }, icon('eye'));
   eye.addEventListener('click', () => {
     const hidden = input.type === 'password';
@@ -372,14 +386,19 @@ export function field(key, label, props = {}) {
     eye.replaceChildren(icon(hidden ? 'eyeOff' : 'eye'));
     eye.ariaLabel = hidden ? 'Hide password' : 'Show password';
   });
-  return [l, input, el('div', { class: 'pw' }, input, eye)];
+  const pw = el('div', { class: 'pw' + (lead ? ' lead' : '') }, lead ? icon(lead) : null, input, eye);
+  return [l, input, pw];
 }
-/** A card with inputs and a submit button. [head] is a title or a list of nodes shown above the card. */
+/**
+ * A card with inputs and a submit button. [head] is a title or a list of nodes shown above the card.
+ * [submit] is the button text, or { text, icon, sheet }: icon = a pill button with the icon in a circle, sheet = the login look.
+ */
 export function form(head, fields, submitText, onSubmit, ...extra) {
+  const { text, icon: iconName, sheet } = typeof submitText === 'string' ? { text: submitText } : submitText;
   const inputs = {};
   const error = p('', 'bad');
-  const submit = el('button', { type: 'submit' }, el('span', { class: 'label' }, submitText));
-  const f = el('form', { class: 'card', on: { submit: (e) => {
+  const submit = el('button', { type: 'submit', class: iconName ? 'cta' : '' }, iconName ? icon(iconName) : null, el('span', { class: 'label' }, text));
+  const f = el('form', { class: sheet ? 'card auth' : 'card', on: { submit: (e) => {
     e.preventDefault();
     const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.dataset.secret ? i.value : i.value.trim()]));
     run(submit, error, () => onSubmit(values));

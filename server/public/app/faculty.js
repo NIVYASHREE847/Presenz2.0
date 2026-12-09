@@ -1,7 +1,7 @@
 // Presenz faculty pages: dashboard, live QR session, classrooms, records, students, flagged check-ins, on duty (OD), Excel export.
 // They work in any phone or computer browser (Android, iPhone, iPad, PC) and in the Presenz iPhone app.
 import { el, p, button, card, show, form, field, select, confirmButton, api, download, run, session, deviceId, open, getLocation,
-  icon, pill, ring, avatar, empty, tile, header, brand, roleSwitch, setTheme, greeting, prettyDate, countUp, toast, haptic, keepAwake, installCard, inIosApp, prefetch } from './ui.js';
+  icon, pill, ring, avatar, empty, tile, header, brand, roleSwitch, setTheme, greeting, prettyDate, countUp, toast, haptic, keepAwake, installCard, inIosApp, prefetch, mark, bigTitle } from './ui.js';
 
 const STATUS = { PRESENT: ['Present', 'ok'], OD: ['On duty', 'od'], FLAGGED: ['Review', 'warn'], REJECTED: ['Rejected', 'bad'], ABSENT: ['Absent', 'bad'] };
 const OD_STATUS = { PENDING: ['Waiting', 'warn'], APPROVED: ['Approved', 'od'], REJECTED: ['Rejected', 'bad'] };
@@ -30,13 +30,15 @@ const slideAway = (node, then) => { node?.classList.add('leave'); return new Pro
 export function facultyLogin(message) {
   setTheme('faculty');
   localStorage.setItem('role', 'faculty');
-  form([brand(), roleSwitch('faculty', () => document.dispatchEvent(new Event('presenz:student'))), el('h1', {}, 'Faculty login'), p('Run attendance from any phone or computer.', 'soft')], [
-    ['loginId', 'Email', { type: 'email', autocomplete: 'username' }],
-    ['password', 'Password', { type: 'password', autocomplete: 'current-password' }],
-  ], 'Log in', async (v) => {
+  form([el('div', { class: 'auth-hero' }, mark(), bigTitle('Welcome', 'back'), p('Run the morning attendance from any phone or computer.')),
+    roleSwitch('faculty', () => document.dispatchEvent(new Event('presenz:student')))], [
+    ['loginId', 'College email', { type: 'email', autocomplete: 'username', lead: 'mail' }],
+    ['password', 'Password', { type: 'password', autocomplete: 'current-password', lead: 'lock' }],
+  ], { text: 'Log in', icon: 'arrow', sheet: true }, async (v) => {
     session.save(await api('POST', '/api/auth/login', { role: 'faculty', ...v, deviceHash: deviceId() }));
     await facultyHome();
-  }, button('Create an account', signup, 'plain'), message ? p(message, 'warn center') : null, installCard());
+  }, el('div', { class: 'after-form' }, el('button', { type: 'button', class: 'plain', on: { click: signup } }, 'New faculty?', el('b', {}, 'Create an account'))),
+  message ? p(message, 'warn center') : null, installCard());
 }
 function signup() {
   form([header('Faculty sign up', () => facultyLogin()), p('You need the faculty signup code from your college.', 'soft')], [
