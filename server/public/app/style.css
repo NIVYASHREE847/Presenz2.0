@@ -78,6 +78,11 @@ button { position: relative; display: inline-flex; align-items: center; justify-
 button:active:not(:disabled) { transform: scale(.965); }
 @media (hover: hover) { button:hover:not(:disabled) { filter: brightness(1.12); } }
 button.cta { justify-content: flex-start; padding-left: 7px; }
+/* glass: see-through ink with a blur, a light rim and a soft sheen on top */
+button.cta { background: linear-gradient(180deg, rgba(255, 255, 255, .30), rgba(255, 255, 255, .02) 58%), linear-gradient(115deg, rgba(36, 120, 178, .78), rgba(98, 64, 196, .8)); text-shadow: 0 1px 2px rgba(14, 27, 43, .25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), inset 0 0 0 1px rgba(255, 255, 255, .14), 0 18px 34px -18px rgba(14, 27, 43, .65); }
+@media (prefers-color-scheme: dark) { button.cta { background: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .04) 60%), rgba(255, 255, 255, .1); } }
 button.cta > .icon { box-sizing: content-box; width: 22px; height: 22px; padding: 11px; border-radius: 50%; background: var(--sky); color: #0E1B2B; stroke-width: 2.2; }
 button.cta .label { flex: 1; text-align: left; }
 button.cta::after { content: "›››"; letter-spacing: 1px; opacity: .45; padding-right: 8px; transition: transform .3s var(--ease); }
@@ -153,7 +158,7 @@ button.cta.end > .icon { order: 2; }
 button.cta.end .label { font-family: var(--display); font-size: 18px; font-weight: 600; }
 button.cta.end:not(.busy)::after { display: none; }
 input::placeholder { color: color-mix(in srgb, var(--soft) 70%, transparent); }
-.auth-hero { padding: 6px 4px 8px; }
+.auth-hero { padding: 48px 4px 8px; }
 .auth-hero .mark { display: flex; align-items: center; gap: 10px; margin: 8px 0 34px; font: 800 22px/1 var(--display); letter-spacing: -.05em; }
 .auth-hero .mark i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--pill); color: var(--sky); }
 .auth-hero .mark .icon { width: 20px; height: 20px; stroke-width: 3; }
@@ -170,7 +175,7 @@ form.card.auth label:first-child { margin-top: 2px; }
 /* onboarding: one idea per slide, swipe or tap Next */
 .onb { min-height: calc(100vh - 46px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); min-height: calc(100svh - 46px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   display: flex; flex-direction: column; overflow: hidden; }
-.onb-top { display: flex; align-items: center; justify-content: space-between; }
+.onb-top { display: flex; align-items: center; justify-content: flex-end; }
 .onb-top .mark { display: flex; align-items: center; gap: 8px; font: 800 20px/1 var(--display); letter-spacing: -.05em; }
 .onb-top .mark i { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--pill); color: var(--sky); }
 .onb-top .mark .icon { width: 17px; height: 17px; stroke-width: 3; }

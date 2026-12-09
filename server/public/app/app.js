@@ -1,7 +1,7 @@
 // Presenz web app: student pages and start (iPhone, iPad, Android and any modern browser).
 import { scanQr, captureFace, prefetchModels } from './face.js';
 import { el, p, button, card, show, form, api, session, deviceId, open, getLocation, signal as currentSignal, icon, pill, ring, avatar, empty, header,
-  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run, mark, bigTitle, googleButton, googleConfig } from './ui.js';
+  brand, roleSwitch, setTheme, steps, greeting, prettyDate, haptic, installCard, toast, whenIdle, quietly, confirmButton, run, bigTitle, googleButton, googleConfig } from './ui.js';
 import { facultyLogin, facultyHome } from './faculty.js';
 
 // ---------- first start: three short slides ----------
@@ -65,7 +65,7 @@ function onboarding() {
     if (Math.abs(dx) > 50) go(i + (dx < 0 ? 1 : -1));
   });
   show(el('div', { class: 'onb' },
-    el('div', { class: 'onb-top' }, mark(), button('Skip', finish, 'skip')),
+    el('div', { class: 'onb-top' }, button('Skip', finish, 'skip')),
     track,
     el('div', { class: 'onb-foot' }, dots, back, next)));
   go(0);
@@ -76,7 +76,7 @@ function login(message) {
   setTheme('student');
   localStorage.setItem('role', 'student');
   const googleError = p('', 'bad');
-  form([el('div', { class: 'auth-hero' }, mark(), bigTitle('Welcome', 'back'), p('Sign in to mark your morning attendance.'))], [
+  form([el('div', { class: 'auth-hero' }, bigTitle('Welcome', 'back'), p('Sign in to mark your morning attendance.'))], [
     ['loginId', 'Register number', { autocapitalize: 'characters', autocomplete: 'username', lead: 'idcard', placeholder: '24CS0616' }],
     ['password', 'Password', { type: 'password', autocomplete: 'current-password', lead: 'lock', placeholder: '••••••••' }],
   ], { text: 'Sign in', icon: 'arrow', sheet: true,
