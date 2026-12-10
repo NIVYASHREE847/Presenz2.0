@@ -2,10 +2,10 @@
 <!-- clear glass: faint sky/lilac tint, top specular sheen, violet inner glow, bright rim -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item><shape android:shape="rectangle"><corners android:radius="100dp"/>
-        <gradient android:angle="0" android:startColor="#669FD6F5" android:centerColor="#B3FFFFFF" android:endColor="#73CDB8F5"/></shape></item>
+        <gradient android:angle="0" android:startColor="#997FC8F2" android:centerColor="#B3FFFFFF" android:endColor="#99B89CF2"/></shape></item>
     <item android:bottom="26dp" android:left="10dp" android:right="10dp" android:top="2dp"><shape android:shape="rectangle"><corners android:radius="100dp"/>
         <gradient android:angle="270" android:startColor="#E6FFFFFF" android:endColor="#00FFFFFF"/></shape></item>
     <item><shape android:shape="rectangle"><corners android:radius="100dp"/>
-        <gradient android:angle="90" android:startColor="#476D4BD1" android:centerColor="#006D4BD1" android:endColor="#006D4BD1" android:centerY="0.45"/></shape></item>
+        <gradient android:angle="90" android:startColor="#596D4BD1" android:centerColor="#006D4BD1" android:endColor="#006D4BD1" android:centerY="0.45"/></shape></item>
     <item><shape android:shape="rectangle"><corners android:radius="100dp"/><stroke android:width="1.5dp" android:color="#F2FFFFFF"/></shape></item>
 </layer-list>

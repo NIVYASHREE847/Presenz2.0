@@ -215,7 +215,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="60dp"
                 android:layout_marginTop="24dp"
-                android:background="@drawable/bg_glass_btn"
+                android:background="@drawable/bg_clear_btn"
                 android:clickable="true"
                 android:elevation="5dp"
                 android:focusable="true"
@@ -230,13 +230,15 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Sign in" />
+                    android:text="Sign in"
+                    android:textColor="@color/ink" />
 
                 <ImageView
                     android:id="@+id/loginArrow"
                     android:layout_width="46dp"
                     android:layout_height="46dp"
-                    android:background="@drawable/bg_sky_circle"
+                    android:background="@drawable/bg_ink_circle"
+                    android:tint="@color/white"
                     android:importantForAccessibility="no"
                     android:padding="12dp"
                     android:src="@drawable/ic_arrow_forward" />

@@ -33,18 +33,26 @@ input, textarea, select, [contenteditable] { -webkit-user-select: text; user-sel
 /* touch-action is not inherited, so every element gets it: no double-tap zoom anywhere (the map sets its own) */
 *, *::before, *::after { touch-action: manipulation; }
 html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; } /* no pinch or double-tap zoom */
-body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); overflow-x: hidden;
+body { margin: 0; min-height: 100vh; background: transparent; color: var(--ink); overflow-x: hidden;
   font: 17px/1.45 "DM Sans", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif; transition: background-color .6s var(--ease); }
 /* two soft coloured lights behind everything (gradients, not blur filters, so phones stay smooth) */
-body::before, body::after { content: ""; position: fixed; z-index: -1; width: 90vmax; height: 90vmax; pointer-events: none; opacity: .45; }
-body::before { top: -48vmax; left: -38vmax; background: radial-gradient(closest-side, var(--sky), transparent); }
-body::after { top: -40vmax; right: -45vmax; background: radial-gradient(closest-side, var(--lilac), transparent); }
-@media (prefers-color-scheme: dark) { body::before, body::after { opacity: .18; } }
+body::before, body::after { content: ""; position: fixed; z-index: -1; width: 90vmax; height: 90vmax; pointer-events: none; opacity: .8; will-change: transform; }
+body::before { top: -46vmax; left: -36vmax; background: radial-gradient(closest-side, #7FC8F2, rgba(159, 214, 245, .5) 45%, transparent); animation: drift-a 18s ease-in-out infinite alternate; }
+body::after { top: -38vmax; right: -44vmax; background: radial-gradient(closest-side, #B89CF2, rgba(205, 184, 245, .5) 45%, transparent); animation: drift-b 22s ease-in-out infinite alternate; }
+/* a third, fainter light low on the page so the colour wraps around the content */
+html { background-image: radial-gradient(55vmax 45vmax at 105% 95%, rgba(155, 123, 230, .28), transparent 70%), radial-gradient(45vmax 40vmax at -5% 75%, rgba(127, 200, 242, .26), transparent 70%); background-attachment: fixed; }
+@keyframes drift-a { to { transform: translate3d(8vmax, 6vmax, 0) scale(1.08); } }
+@keyframes drift-b { to { transform: translate3d(-7vmax, 9vmax, 0) scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { body::before, body::after { animation: none; } }
+@media (prefers-color-scheme: dark) { body::before, body::after { opacity: .3; } }
 
 main { max-width: 540px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom)); }
 h1, h2, .big, .stat-big, .brand strong { font-family: var(--display); }
 h1 { font-size: 30px; line-height: 1.1; letter-spacing: -.035em; margin: 10px 0 4px; font-weight: 700; }
 em.serif, h1 em { font-family: var(--serif); font-style: italic; font-weight: 400; letter-spacing: -.01em; color: var(--accent); }
+/* the serif word glows from sky-blue through violet */
+h1 em { padding-right: .08em; background: linear-gradient(100deg, #2F8FCB, #6D4BD1 55%, #A57BF0); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@media (prefers-color-scheme: dark) { h1 em { background-image: linear-gradient(100deg, #8FD3EE, #CDB8F5 60%, #E2C8FF); } }
 h2 { font-size: 19px; margin: 22px 4px 8px; }
 p { margin: 6px 0; } .soft { color: var(--soft); font-size: 15px; } .center { text-align: center; }
 .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); }
@@ -88,14 +96,25 @@ button.cta > .icon { box-sizing: content-box; width: 22px; height: 22px; padding
 button.cta .label { flex: 1; text-align: left; }
 button.cta::after { content: "›››"; letter-spacing: 1px; opacity: .45; padding-right: 8px; transition: transform .3s var(--ease); }
 @media (hover: hover) { button.cta:hover:not(:disabled)::after { transform: translateX(4px); } }
-/* clear glass (onboarding Next): almost no fill, bright specular rim, inner glow, soft shadow */
-button.cta.clear { color: #0E1B2B;
-  background: radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, .75), rgba(255, 255, 255, .18) 55%, rgba(205, 184, 245, .22)),
-    linear-gradient(100deg, rgba(159, 214, 245, .25), rgba(255, 255, 255, .05) 40%, rgba(205, 184, 245, .3));
-  -webkit-backdrop-filter: blur(6px) saturate(1.6); backdrop-filter: blur(6px) saturate(1.6);
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .7), inset 0 -10px 16px -10px rgba(109, 75, 209, .35),
-    inset 10px 0 14px -12px rgba(159, 214, 245, .9), inset -10px 0 14px -12px rgba(205, 184, 245, .9), 0 16px 30px -18px rgba(14, 27, 43, .45); }
-button.cta.clear > .icon { background: #0E1B2B; color: #fff; }
+/* clear glass: almost no fill, a sky-to-lilac tint, bright specular rim, inner glow and a light that sweeps across now and then */
+button.clear { color: #0E1B2B; overflow: hidden; isolation: isolate;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, .8), rgba(255, 255, 255, .2) 55%, rgba(205, 184, 245, .25)),
+    linear-gradient(100deg, rgba(127, 200, 242, .45), rgba(255, 255, 255, .1) 45%, rgba(184, 156, 242, .5));
+  -webkit-backdrop-filter: blur(8px) saturate(1.8); backdrop-filter: blur(8px) saturate(1.8);
+  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .95), inset 0 0 0 1px rgba(255, 255, 255, .75), inset 0 -10px 16px -10px rgba(109, 75, 209, .4),
+    inset 12px 0 16px -12px rgba(127, 200, 242, .95), inset -12px 0 16px -12px rgba(184, 156, 242, .95),
+    0 18px 32px -18px rgba(109, 75, 209, .55), 0 8px 18px -14px rgba(47, 143, 203, .5); }
+button.clear::before { content: ""; position: absolute; z-index: -1; top: 0; bottom: 0; left: -40%; width: 30%; transform: skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .85), transparent); animation: shine 4.5s var(--ease) 1.2s infinite; }
+@keyframes shine { 0% { left: -40%; } 35%, 100% { left: 120%; } }
+button.clear > .icon { background: linear-gradient(135deg, #0E1B2B, #2A2350); color: #fff; box-shadow: 0 6px 14px -6px rgba(14, 27, 43, .6); }
+button.clear::after { color: var(--lilac-d); opacity: .6; }
+button.clear.busy::after { border-color: rgba(14, 27, 43, .2); border-top-color: #0E1B2B; opacity: 1; }
+@media (prefers-color-scheme: dark) { button.clear { color: #fff;
+  background: radial-gradient(120% 90% at 50% 0%, rgba(255, 255, 255, .28), rgba(255, 255, 255, .06) 55%), linear-gradient(100deg, rgba(127, 200, 242, .3), rgba(184, 156, 242, .35)); }
+  button.clear > .icon { background: #fff; color: #0E1B2B; } button.clear::after { color: #fff; }
+  button.clear.busy::after { border-color: rgba(255, 255, 255, .25); border-top-color: #fff; } }
+@media (prefers-reduced-motion: reduce) { button.clear::before { animation: none; display: none; } }
 /* round back button: the same dark glass as the cta, so the pair reads as one control */
 button.round { width: 58px; min-width: 58px; padding: 0; flex: none; color: #fff; border: 0;
   background: radial-gradient(circle at 50% 120%, rgba(159, 214, 245, .45), rgba(159, 214, 245, 0) 60%), rgba(14, 27, 43, .9);
@@ -148,10 +167,11 @@ form p.bad:not(:empty), .card p.bad:not(:empty) { background: var(--bad-bg); pad
 .switch[data-role="student"] .switch-btn:first-child, .switch[data-role="faculty"] .switch-btn:last-child { color: var(--pill-text); }
 
 /* login (as in the Pulse design): sky-to-lilac top, greeting, then everything on a white sheet from the bottom */
-body.auth-page { background: var(--bg); }
+
 body.auth-page main { display: flex; flex-direction: column; min-height: 100vh; min-height: 100svh; padding-bottom: 0; }
 body.auth-page form.card.auth { flex: 1; margin: 18px -18px 0; padding: 26px 22px calc(26px + env(safe-area-inset-bottom)); border: 0; border-radius: 40px 40px 0 0;
-  background: var(--card); box-shadow: 0 -20px 40px -30px rgba(14, 27, 43, .35); }
+  background: color-mix(in srgb, var(--card) 78%, transparent); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), 0 -20px 40px -30px rgba(109, 75, 209, .45); }
 body.auth-page form.card.auth ~ * { display: none; } /* tips under the form would sit outside the sheet */
 @media (min-width: 600px) { body.auth-page form.card.auth { flex: none; margin: 18px 0 40px; border-radius: 36px; } body.auth-page main { justify-content: center; } }
 form.card.auth .switch { background: var(--field); border: 0; margin-bottom: 16px; }
@@ -441,3 +461,18 @@ input[type="range"] { padding: 0; height: 32px; border: 0; background: transpare
 @keyframes sheet-down { to { transform: translateY(100%); } }
 @keyframes bob { 50% { transform: translateY(5px); } }
 @keyframes bob-up { 50% { transform: translateY(-6px); } }
+
+/* signup: a strong sky-and-lilac blend across the top that melts into the page, a white round back button, white cards */
+body.blend-page::before { position: absolute; top: 0; left: 0; width: 100%; height: 440px; opacity: 1; animation: none; transform: none;
+  background: radial-gradient(70% 85% at 18% 0%, rgba(91, 180, 240, .95), rgba(127, 200, 242, .5) 45%, transparent 75%),
+    radial-gradient(60% 80% at 95% 5%, rgba(169, 138, 240, .9), rgba(205, 184, 245, .45) 45%, transparent 75%);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+body.blend-page::after { opacity: .35; }
+body.blend-page .back-btn { width: 52px; height: 52px; min-height: 52px; margin: 4px 0 18px; padding: 0; border-radius: 50%; background: #fff; color: #0E1B2B;
+  box-shadow: 0 10px 24px -12px rgba(14, 27, 43, .45), inset 0 0 0 1px rgba(255, 255, 255, .9); }
+body.blend-page .back-btn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+body.blend-page .back-btn .icon { width: 22px; height: 22px; stroke-width: 2.4; }
+body.blend-page .page-head h1 { font-size: clamp(36px, 10vw, 44px); letter-spacing: -.045em; }
+body.blend-page form.card { background: #fff; border: 0; border-radius: 32px; box-shadow: 0 24px 50px -28px rgba(47, 60, 110, .45); }
+body.blend-page .steps .dots i.on { background: linear-gradient(90deg, #2F8FCB, #6D4BD1); }
+@media (prefers-color-scheme: dark) { body.blend-page::before { opacity: .55; } body.blend-page .back-btn { background: var(--card); color: var(--ink); } body.blend-page form.card { background: var(--card); } }

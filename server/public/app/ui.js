@@ -212,7 +212,7 @@ let shown = 0;
 let still = false; // true while a page is drawn again with newer data: no animation, same scroll position
 export const goingBack = () => { direction = 'back'; };
 export function show(...nodes) {
-  document.body.classList.remove('auth-page'); // the login pages set it again after drawing
+  document.body.classList.remove('auth-page', 'blend-page'); // the login and signup pages set them again after drawing
   cancel.abort();
   cancel = new AbortController();
   const items = nodes.filter((n) => n !== null && n !== undefined && n !== false);
@@ -398,7 +398,7 @@ export function form(head, fields, submitText, onSubmit, ...extra) {
   const { text, icon: iconName, sheet, before = [], after = [] } = typeof submitText === 'string' ? { text: submitText } : submitText;
   const inputs = {};
   const error = p('', 'bad');
-  const submit = el('button', { type: 'submit', class: iconName ? (sheet ? 'cta end' : 'cta') : '' }, iconName ? icon(iconName) : null, el('span', { class: 'label' }, text));
+  const submit = el('button', { type: 'submit', class: iconName ? (sheet ? 'cta clear end' : 'cta clear') : 'clear' }, iconName ? icon(iconName) : null, el('span', { class: 'label' }, text));
   const f = el('form', { class: sheet ? 'card auth' : 'card', on: { submit: (e) => {
     e.preventDefault();
     const values = Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.dataset.secret ? i.value : i.value.trim()]));

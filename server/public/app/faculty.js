@@ -48,7 +48,7 @@ export function facultyLogin(message) {
   document.body.classList.add('auth-page');
 }
 function signup() {
-  form([header('Faculty sign up', () => facultyLogin()), p('You need the faculty signup code from your college.', 'soft')], [
+  form([header(el('span', {}, 'Faculty ', el('em', {}, 'sign up')), () => facultyLogin()), p('You need the faculty signup code from your college.', 'soft')], [
     ['name', 'Full name', { autocapitalize: 'words', autocomplete: 'name' }],
     ['email', 'Email', { type: 'email', autocomplete: 'email' }],
     ['department', 'Department', { autocapitalize: 'characters' }],
@@ -62,6 +62,7 @@ function signup() {
     toast('Account created. Welcome!');
     await facultyHome();
   }, button('I already have an account', () => facultyLogin(), 'plain'));
+  document.body.classList.add('blend-page');
 }
 
 // ---------- dashboard ----------

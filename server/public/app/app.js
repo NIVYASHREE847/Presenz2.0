@@ -95,7 +95,7 @@ function login(message) {
 }
 function signup() {
   whenIdle(prefetchModels, 800); // start the download while the form is filled in
-  form([header('Create account', login), steps(1, 2, 'your details')], [
+  form([header(el('span', {}, 'Create ', el('em', {}, 'account')), login), steps(1, 2, 'your details')], [
     ['name', 'Full name', { autocapitalize: 'words', autocomplete: 'name' }],
     ['registerNo', 'Register number', { autocapitalize: 'characters' }],
     ['department', 'Department', { autocapitalize: 'characters' }],
@@ -111,6 +111,7 @@ function signup() {
       await home();
     }, signup, steps(2, 2, 'your face'));
   }, button('I already have an account', () => login(), 'plain'));
+  document.body.classList.add('blend-page');
 }
 
 // ---------- camera screens ----------

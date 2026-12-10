@@ -44,16 +44,27 @@ private fun View.dp(v: Float) = context.dp(v)
 /** "Plain text " + violet serif italic [fancy], like the web's h1 <em>. */
 fun pulseTitle(context: Context, plain: String, fancy: String): CharSequence {
     val serif = ResourcesCompat.getFont(context, R.font.instrument_serif_italic)!!
-    val violet = ContextCompat.getColor(context, R.color.lilac_d)
     return SpannableStringBuilder(plain).apply {
         val start = length
         append(fancy)
-        setSpan(object : MetricAffectingSpan() {
-            override fun updateDrawState(tp: TextPaint) { tp.typeface = serif; tp.letterSpacing = -0.01f }
-            override fun updateMeasureState(tp: TextPaint) { tp.typeface = serif; tp.letterSpacing = -0.01f }
-        }, start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(ForegroundColorSpan(violet), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        setSpan(RelativeSizeSpan(1.14f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(GradientSerifSpan(serif, 1.14f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
+/** The serif word of a title: bigger, italic, and painted sky-blue through violet. Drawn whole, so it never splits across lines. */
+class GradientSerifSpan(private val face: android.graphics.Typeface, private val scale: Float) : android.text.style.ReplacementSpan() {
+    private val colors = intArrayOf(0xFF2F8FCB.toInt(), 0xFF6D4BD1.toInt(), 0xFFA57BF0.toInt())
+    private fun styled(p: Paint) = TextPaint(p).apply { typeface = face; textSize = p.textSize * scale; letterSpacing = -0.01f }
+    override fun getSize(p: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+        val sp = styled(p)
+        if (fm != null) sp.getFontMetricsInt(fm)
+        return sp.measureText(text, start, end).toInt() + (sp.textSize * 0.08f).toInt() // a little room for the italic overhang
+    }
+    override fun draw(c: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, p: Paint) {
+        val sp = styled(p)
+        val w = sp.measureText(text, start, end)
+        sp.shader = android.graphics.LinearGradient(x, 0f, x + w, 0f, colors, floatArrayOf(0f, 0.55f, 1f), android.graphics.Shader.TileMode.CLAMP)
+        c.drawText(text, start, end, x, y.toFloat(), sp)
     }
 }
 
@@ -75,7 +86,7 @@ fun View.pressScale() {
 }
 
 /** Light status-bar icons on the light Pulse background. */
-private fun BaseActivity.lightBars() {
+fun BaseActivity.lightBars() {
     WindowCompat.getInsetsController(window, window.decorView).apply {
         isAppearanceLightStatusBars = true
         isAppearanceLightNavigationBars = true
@@ -422,4 +433,12 @@ class LoginActivity : BaseActivity() {
         tv.movementMethod = LinkMovementMethod.getInstance()
         tv.highlightColor = 0
     }
+}
+
+/** Signup screens: white round back button, small centred bar title, big two-tone title. */
+fun BaseActivity.signupHeader(bar: String, plain: String, fancy: String) {
+    lightBars()
+    findViewById<View>(R.id.btnBack).apply { pressScale(); setOnClickListener { finish() } }
+    findViewById<TextView>(R.id.signupBarTitle).text = bar
+    findViewById<TextView>(R.id.signupTitle).text = pulseTitle(this, plain, fancy)
 }

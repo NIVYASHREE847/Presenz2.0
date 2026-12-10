@@ -119,6 +119,13 @@
         <item name="cornerRadius">14dp</item>
     </style>
 
+    <style name="Pulse.SignupField" parent="Pulse.Field">
+        <item name="hintEnabled">true</item>
+        <item name="hintTextColor">@color/lilac_d</item>
+        <item name="android:textColorHint">#8A8599</item>
+        <item name="android:layout_marginTop">12dp</item>
+    </style>
+
     <style name="App.OutlineButton" parent="Widget.Material3.Button.OutlinedButton">
         <item name="android:minHeight">50dp</item>
         <item name="cornerRadius">12dp</item>

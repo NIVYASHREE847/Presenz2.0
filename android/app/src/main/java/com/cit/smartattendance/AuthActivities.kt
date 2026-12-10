@@ -40,7 +40,7 @@ class StudentSignupActivity : BaseActivity() {
                     setTextColor(ContextCompat.getColor(this@StudentSignupActivity, R.color.status_present))
                 }
                 findViewById<MaterialButton>(R.id.btnCaptureFace).text = "Capture again"
-                findViewById<MaterialButton>(R.id.btnCreate).isEnabled = true
+                findViewById<MaterialButton>(R.id.btnCreate).apply { isEnabled = true; animate().alpha(1f).setDuration(300).start() }
             }
         }
     }
@@ -48,11 +48,11 @@ class StudentSignupActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_student_signup)
-        setupToolbar("Student sign up")
+        signupHeader("Student sign up", "Create your\n", "account")
         findViewById<MaterialButton>(R.id.btnCaptureFace).setOnClickListener {
             faceLauncher.launch(Intent(this, FaceCaptureActivity::class.java).putExtra(FaceCaptureActivity.EXTRA_MODE, FaceCaptureActivity.MODE_ENROLL))
         }
-        findViewById<MaterialButton>(R.id.btnCreate).setOnClickListener { submit() }
+        findViewById<MaterialButton>(R.id.btnCreate).apply { pressScale(); if (!isEnabled) alpha = 0.5f; setOnClickListener { submit() } }
     }
 
     private fun text(id: Int) = findViewById<TextInputEditText>(id).text?.toString()?.trim().orEmpty()
@@ -95,8 +95,8 @@ class FacultySignupActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_faculty_signup)
-        setupToolbar("Faculty sign up")
-        findViewById<MaterialButton>(R.id.btnCreate).setOnClickListener { submit() }
+        signupHeader("Faculty sign up", "Join as\n", "faculty")
+        findViewById<MaterialButton>(R.id.btnCreate).apply { pressScale(); if (!isEnabled) alpha = 0.5f; setOnClickListener { submit() } }
     }
 
     private fun text(id: Int) = findViewById<TextInputEditText>(id).text?.toString()?.trim().orEmpty()

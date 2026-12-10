@@ -3,9 +3,43 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/bg_blend"
     android:orientation="vertical">
 
-    <include layout="@layout/view_top_bar" />
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="20dp">
+
+        <ImageView
+            android:id="@+id/btnBack"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="@drawable/bg_round_white"
+            android:contentDescription="Back"
+            android:elevation="0dp"
+            android:padding="14dp"
+            android:src="@drawable/ic_chevron_left"
+            app:tint="@color/ink" />
+
+        <TextView
+            android:id="@+id/signupBarTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="@font/dm_sans_medium"
+            android:gravity="center"
+            android:textColor="@color/ink"
+            android:textSize="17sp" />
+
+        <Space
+            android:layout_width="52dp"
+            android:layout_height="1dp" />
+    </LinearLayout>
 
     <ScrollView
         android:layout_width="match_parent"
@@ -18,9 +52,22 @@
             android:orientation="vertical"
             android:padding="20dp">
 
+            <TextView
+                android:id="@+id/signupTitle"
+                style="@style/Pulse.Title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:layout_marginBottom="4dp"
+                android:textSize="40sp" />
+
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                app:cardBackgroundColor="@color/white"
+                app:cardCornerRadius="30dp"
+                app:cardElevation="0dp"
+                app:strokeWidth="0dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -29,7 +76,7 @@
                     android:padding="16dp">
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="0dp"
@@ -42,7 +89,7 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="College email">
@@ -54,7 +101,7 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="Department">
@@ -66,7 +113,7 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="Class / Section you handle (e.g. L)"
@@ -79,7 +126,7 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="Password (min 6 characters)"
@@ -92,7 +139,7 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="Confirm password"
@@ -105,7 +152,7 @@
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
-                        style="@style/App.Input"
+                        style="@style/Pulse.SignupField"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:hint="Faculty signup code"
@@ -121,7 +168,12 @@
                         android:id="@+id/btnCreate"
                         style="@style/App.BigButton"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="60dp"
+                        android:background="@drawable/bg_clear_btn"
+                        android:elevation="5dp"
+                        android:stateListAnimator="@null"
+                        android:textColor="@color/ink"
+                        app:backgroundTint="@null"
                         android:layout_marginTop="20dp"
                         android:text="Create faculty account" />
 
