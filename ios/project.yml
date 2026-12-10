@@ -26,5 +26,6 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIRequiresFullScreen: true
+        UIAppFonts: [bricolage_bold.ttf, dm_sans_regular.ttf, instrument_serif_italic.ttf] # XcodeGen copies Fonts/ to the bundle root
         NSCameraUsageDescription: Presenz uses the camera to scan the classroom QR code and check your face.
         NSLocationWhenInUseUsageDescription: Presenz uses your location to check that you are in the classroom.
