@@ -65,7 +65,7 @@
             android:id="@+id/btnNext"
             android:layout_width="wrap_content"
             android:layout_height="60dp"
-            android:background="@drawable/bg_glass_btn"
+            android:background="@drawable/bg_clear_btn"
             android:clickable="true"
             android:elevation="5dp"
             android:focusable="true"
@@ -78,7 +78,8 @@
             <ImageView
                 android:layout_width="46dp"
                 android:layout_height="46dp"
-                android:background="@drawable/bg_sky_circle"
+                android:background="@drawable/bg_ink_circle"
+                android:tint="@color/white"
                 android:importantForAccessibility="no"
                 android:padding="12dp"
                 android:src="@drawable/ic_arrow_forward" />
@@ -90,7 +91,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="14dp"
                 android:layout_weight="1"
-                android:text="Next" />
+                android:text="Next"
+                android:textColor="@color/ink" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -98,7 +100,7 @@
                 android:layout_marginStart="12dp"
                 android:importantForAccessibility="no"
                 android:text="›››"
-                android:textColor="#80FFFFFF"
+                android:textColor="#806D4BD1"
                 android:textSize="15sp" />
         </LinearLayout>
     </LinearLayout>

@@ -45,7 +45,7 @@ function onboarding() {
   const dots = el('div', { class: 'dots', ariaHidden: 'true' }, ...slides.map(() => el('i')));
   const back = button('', () => go(i - 1), 'round', 'back');
   back.ariaLabel = 'Back';
-  const next = button('Next', () => (i === slides.length - 1 ? finish() : go(i + 1)), 'cta', 'arrow');
+  const next = button('Next', () => (i === slides.length - 1 ? finish() : go(i + 1)), 'cta clear', 'arrow');
   let i = 0;
   function go(n) {
     i = Math.max(0, Math.min(slides.length - 1, n));
