@@ -36,11 +36,11 @@ html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 
 body { margin: 0; min-height: 100vh; background: transparent; color: var(--ink); overflow-x: hidden;
   font: 17px/1.45 "DM Sans", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif; transition: background-color .6s var(--ease); }
 /* two soft coloured lights behind everything (gradients, not blur filters, so phones stay smooth) */
-body::before, body::after { content: ""; position: fixed; z-index: -1; width: 90vmax; height: 90vmax; pointer-events: none; opacity: .8; will-change: transform; }
+body::before, body::after { content: ""; position: fixed; z-index: -1; width: 90vmax; height: 90vmax; pointer-events: none; opacity: .28; will-change: transform; }
 body::before { top: -46vmax; left: -36vmax; background: radial-gradient(closest-side, #7FC8F2, rgba(159, 214, 245, .5) 45%, transparent); animation: drift-a 18s ease-in-out infinite alternate; }
 body::after { top: -38vmax; right: -44vmax; background: radial-gradient(closest-side, #8CCBF3, rgba(159, 214, 245, .45) 45%, transparent); animation: drift-b 22s ease-in-out infinite alternate; }
 /* a third, fainter light low on the page so the colour wraps around the content */
-html { background-image: radial-gradient(45vmax 40vmax at -5% 85%, rgba(159, 214, 245, .22), transparent 70%); background-attachment: fixed; }
+html { background-image: radial-gradient(45vmax 40vmax at -5% 85%, rgba(159, 214, 245, .12), transparent 70%); background-attachment: fixed; }
 @keyframes drift-a { to { transform: translate3d(8vmax, 6vmax, 0) scale(1.08); } }
 @keyframes drift-b { to { transform: translate3d(-7vmax, 9vmax, 0) scale(1.12); } }
 @media (prefers-reduced-motion: reduce) { body::before, body::after { animation: none; } }
@@ -464,7 +464,7 @@ input[type="range"] { padding: 0; height: 32px; border: 0; background: transpare
 
 /* signup: a strong sky-and-lilac blend across the top that melts into the page, a white round back button, white cards */
 body.blend-page::before { position: absolute; top: 0; left: 0; width: 100%; height: 440px; opacity: 1; animation: none; transform: none;
-  background: radial-gradient(120% 95% at 50% -10%, #4FA8EC, #7FC2F1 35%, rgba(159, 214, 245, .55) 60%, transparent 85%);
+  background: radial-gradient(120% 90% at 50% -10%, rgba(159, 214, 245, .65), rgba(159, 214, 245, .28) 45%, transparent 80%);
   -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
 body.blend-page::after { opacity: 0; }
 body.blend-page .back-btn { width: 52px; height: 52px; min-height: 52px; margin: 4px 0 18px; padding: 0; border-radius: 50%; background: #fff; color: #0E1B2B;
