@@ -35,16 +35,15 @@ input, textarea, select, [contenteditable] { -webkit-user-select: text; user-sel
 html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; touch-action: pan-x pan-y; } /* no pinch or double-tap zoom */
 body { margin: 0; min-height: 100vh; background: transparent; color: var(--ink); overflow-x: hidden;
   font: 17px/1.45 "DM Sans", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif; transition: background-color .6s var(--ease); }
-/* two soft coloured lights behind everything (gradients, not blur filters, so phones stay smooth) */
-body::before, body::after { content: ""; position: fixed; z-index: -1; width: 90vmax; height: 90vmax; pointer-events: none; opacity: .28; will-change: transform; }
-body::before { top: -46vmax; left: -36vmax; background: radial-gradient(closest-side, #7FC8F2, rgba(159, 214, 245, .5) 45%, transparent); animation: drift-a 18s ease-in-out infinite alternate; }
-body::after { top: -38vmax; right: -44vmax; background: radial-gradient(closest-side, #8CCBF3, rgba(159, 214, 245, .45) 45%, transparent); animation: drift-b 22s ease-in-out infinite alternate; }
-/* a third, fainter light low on the page so the colour wraps around the content */
-html { background-image: radial-gradient(45vmax 40vmax at -5% 85%, rgba(159, 214, 245, .12), transparent 70%); background-attachment: fixed; }
-@keyframes drift-a { to { transform: translate3d(8vmax, 6vmax, 0) scale(1.08); } }
-@keyframes drift-b { to { transform: translate3d(-7vmax, 9vmax, 0) scale(1.12); } }
-@media (prefers-reduced-motion: reduce) { body::before, body::after { animation: none; } }
-@media (prefers-color-scheme: dark) { body::before, body::after { opacity: .3; } }
+/* one soft sky-blue light per page, in a fixed spot near the title; the bottom of the page stays clean */
+body::before { content: ""; position: absolute; z-index: -1; top: -120px; left: max(-140px, calc(50% - 410px)); width: 560px; height: 520px; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(127, 194, 241, .55), rgba(159, 214, 245, .25) 55%, transparent); }
+@media (prefers-color-scheme: dark) { body::before { opacity: .35; } }
+/* onboarding: no title light, the picture is lit from behind instead */
+body:has(.onb)::before { display: none; }
+.art::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 420px; height: 420px; margin: -210px 0 0 -210px; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(127, 194, 241, .5), rgba(159, 214, 245, .2) 55%, transparent); }
+
 
 main { max-width: 540px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom)); }
 h1, h2, .big, .stat-big, .brand strong { font-family: var(--display); }
@@ -463,10 +462,9 @@ input[type="range"] { padding: 0; height: 32px; border: 0; background: transpare
 @keyframes bob-up { 50% { transform: translateY(-6px); } }
 
 /* signup: a strong sky-and-lilac blend across the top that melts into the page, a white round back button, white cards */
-body.blend-page::before { position: absolute; top: 0; left: 0; width: 100%; height: 440px; opacity: 1; animation: none; transform: none;
-  background: radial-gradient(120% 90% at 50% -10%, rgba(159, 214, 245, .65), rgba(159, 214, 245, .28) 45%, transparent 80%);
-  -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
-body.blend-page::after { opacity: 0; }
+/* signup: the strongest light, across the top centre, like a sky behind the header */
+body.blend-page::before { top: 0; left: 0; width: 100%; height: 420px;
+  background: radial-gradient(110% 90% at 50% -15%, rgba(127, 194, 241, .75), rgba(159, 214, 245, .3) 45%, transparent 78%); }
 body.blend-page .back-btn { width: 52px; height: 52px; min-height: 52px; margin: 4px 0 18px; padding: 0; border-radius: 50%; background: #fff; color: #0E1B2B;
   box-shadow: 0 10px 24px -12px rgba(14, 27, 43, .45), inset 0 0 0 1px rgba(255, 255, 255, .9); }
 body.blend-page .back-btn .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
