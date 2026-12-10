@@ -100,7 +100,7 @@
                 android:layout_marginStart="12dp"
                 android:importantForAccessibility="no"
                 android:text="›››"
-                android:textColor="#806D4BD1"
+                android:textColor="#802F8FCB"
                 android:textSize="15sp" />
         </LinearLayout>
     </LinearLayout>

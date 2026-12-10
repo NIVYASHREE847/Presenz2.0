@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- soft sky and lilac lights in the corners, the Pulse background -->
+<!-- a soft sky-blue light at the top of the page -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item><shape android:shape="rectangle"><solid android:color="@color/pulse_bg"/></shape></item>
-    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="0.05" android:centerY="0.02" android:gradientRadius="70%p" android:startColor="#B37FC8F2" android:centerColor="#409FD6F5" android:endColor="#009FD6F5"/></shape></item>
-    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="1.0" android:centerY="0.1" android:gradientRadius="75%p" android:startColor="#B3B89CF2" android:centerColor="#40CDB8F5" android:endColor="#00CDB8F5"/></shape></item>
-    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="1.0" android:centerY="0.98" android:gradientRadius="60%p" android:startColor="#479B7BE6" android:endColor="#009B7BE6"/></shape></item>
-    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="0.0" android:centerY="0.8" android:gradientRadius="50%p" android:startColor="#407FC8F2" android:endColor="#007FC8F2"/></shape></item>
+    <item><shape android:shape="rectangle"><gradient android:type="radial" android:centerX="0.5" android:centerY="-0.08" android:gradientRadius="85%p" android:startColor="#B37FC2F1" android:centerColor="#409FD6F5" android:endColor="#009FD6F5"/></shape></item>
 </layer-list>
