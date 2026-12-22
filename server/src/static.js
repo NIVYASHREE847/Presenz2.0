@@ -3,11 +3,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const config = require('./config');
 
 const ROOT = path.join(__dirname, '..', 'public', 'app');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
-  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2',
 };
 const files = new Map(); // '/app/style.css' -> { file, type }
 function scan(dir, url) {
@@ -25,14 +26,17 @@ async function load(entry) {
   if (entry.mtimeMs !== mtimeMs) { entry.ready = null; entry.mtimeMs = mtimeMs; } // the file was updated
   entry.ready ??= (async () => {
     const data = await fs.promises.readFile(entry.file);
-    const gzip = entry.type === 'image/png' ? null : await new Promise((ok, fail) => zlib.gzip(data, (e, z) => (e ? fail(e) : ok(z))));
+    const gzip = entry.type === 'image/png' || entry.type === 'font/woff2' ? null : await new Promise((ok, fail) => zlib.gzip(data, (e, z) => (e ? fail(e) : ok(z))));
     return { data, gzip, etag: `"${crypto.createHash('sha256').update(data).digest('base64url').slice(0, 22)}"` };
   })();
   return entry.ready;
 }
 
 const HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: https://tile.openstreetmap.org; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  // Google sign-in (Firebase) loads its script from gstatic, talks to Google's auth APIs and uses a hidden frame on the auth domain
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com; img-src 'self' data: https://tile.openstreetmap.org; media-src 'self' blob:; "
+    + "connect-src 'self' blob: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; worker-src 'self' blob:; "
+    + `frame-src https://${config.google?.authDomain || 'none.invalid'} https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(self), geolocation=(self)',

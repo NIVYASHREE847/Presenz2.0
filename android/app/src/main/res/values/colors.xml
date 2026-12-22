@@ -33,4 +33,16 @@
     <color name="black">#000000</color>
     <color name="camera_bg">#101418</color>
     <color name="ic_launcher_bg">#1E5AA8</color>
+
+    <!-- Pulse palette -->
+    <color name="sky">#9FD6F5</color>
+    <color name="lilac">#CDB8F5</color>
+    <color name="lilac_l">#E9DFFC</color>
+    <color name="lilac_d">#6D4BD1</color>
+    <color name="ink">#0E1B2B</color>
+    <color name="pulse_bg">#F4F2FA</color>
+    <color name="pulse_soft">#5E6475</color>
+    <color name="field">#EEEAF8</color>
+    <color name="ok">#1E7A4C</color>
+    <color name="ok_bg">#DDF7E9</color>
 </resources>

@@ -4,7 +4,7 @@ import WebKit
 /// Small iPhone and iPad app around the Presenz web app (https://your-server/app/), for students and faculty.
 @main
 struct PresenzApp: App {
-    @AppStorage("serverURL") private var serverURL = ""
+    @AppStorage("serverURL") private var serverURL = "presenz-124s.onrender.com" // the college server; "Change server address" clears it
 
     var body: some Scene {
         WindowGroup {
@@ -37,26 +37,41 @@ struct ServerScreen: View {
     @State private var error = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Presenz").font(.largeTitle.bold())
-            Text("Enter the server address from your college.")
-            TextField("https://", text: $typed)
-                .textFieldStyle(.roundedBorder)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if !error.isEmpty { Text(error).foregroundColor(.red) }
-            Button("Continue") {
-                if ServerAddress.appURL(typed) == nil {
-                    error = "Use a secure address that starts with https://"
-                } else {
-                    serverURL = typed
+        ZStack(alignment: .topLeading) {
+            Pulse.background(glow: .topLeading)
+            VStack(alignment: .leading, spacing: 0) {
+                Pulse.title("Connect to your\n", "college")
+                    .padding(.top, 70)
+                Text("Enter the server address your college gave you.")
+                    .font(Pulse.body(16)).foregroundColor(Pulse.soft)
+                    .padding(.top, 14)
+                Text("Server address")
+                    .font(Pulse.body(13)).fontWeight(.bold).foregroundColor(Pulse.ink)
+                    .padding(.top, 34)
+                TextField("college.example.com", text: $typed)
+                    .font(Pulse.body(17))
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 18).frame(height: 58)
+                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Pulse.field))
+                    .padding(.top, 8)
+                if !error.isEmpty {
+                    Text(error).font(Pulse.body(14)).foregroundColor(Pulse.bad).padding(.top, 10)
                 }
+                Button {
+                    if ServerAddress.appURL(typed) == nil {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { error = "Use a secure address that starts with https://" }
+                    } else {
+                        serverURL = typed
+                    }
+                } label: { Pulse.glassLabel("Continue") }
+                .buttonStyle(Pulse.PressStyle())
+                .padding(.top, 24)
+                Spacer()
             }
-            .buttonStyle(.borderedProminent)
-            Spacer()
+            .padding(.horizontal, 26)
         }
-        .padding(24)
     }
 }
 
@@ -68,17 +83,89 @@ struct WebScreen: View {
 
     var body: some View {
         if let failure {
-            VStack(spacing: 16) {
-                Text("Cannot open Presenz").font(.title2.bold())
-                Text(failure).multilineTextAlignment(.center)
-                Button("Try again") { self.failure = nil; attempt += 1 }.buttonStyle(.borderedProminent)
-                Button("Change server address", action: changeServer)
+            ZStack(alignment: .topLeading) {
+                Pulse.background(glow: .top)
+                VStack(alignment: .leading, spacing: 0) {
+                    Pulse.title("Can’t reach\n", "the server")
+                        .padding(.top, 70)
+                    Text(failure).font(Pulse.body(16)).foregroundColor(Pulse.soft).padding(.top, 14)
+                    Button { self.failure = nil; attempt += 1 } label: { Pulse.glassLabel("Try again") }
+                        .buttonStyle(Pulse.PressStyle())
+                        .padding(.top, 30)
+                    Button(action: changeServer) {
+                        Text("Change server address").font(Pulse.body(15)).foregroundColor(Pulse.violet).frame(maxWidth: .infinity)
+                    }
+                    .padding(.top, 18)
+                    Spacer()
+                }
+                .padding(.horizontal, 26)
             }
-            .padding(24)
         } else {
+            // the page draws its own safe areas (viewport-fit=cover), so its sky light reaches under the notch
             WebView(url: url) { failure = $0 }
                 .id(attempt)
-                .ignoresSafeArea(edges: .bottom)
+                .background(Pulse.bg)
+                .ignoresSafeArea()
+        }
+    }
+}
+
+/// The "Pulse" look of the web app, for the few native screens: colours, fonts, the soft sky light and the clear glass button.
+enum Pulse {
+    static let bg = Color(red: 0.957, green: 0.949, blue: 0.980)       // #F4F2FA
+    static let ink = Color(red: 0.055, green: 0.106, blue: 0.169)      // #0E1B2B
+    static let soft = Color(red: 0.369, green: 0.392, blue: 0.459)     // #5E6475
+    static let field = Color(red: 0.933, green: 0.918, blue: 0.973)    // #EEEAF8
+    static let sky = Color(red: 0.624, green: 0.839, blue: 0.961)      // #9FD6F5
+    static let blue = Color(red: 0.184, green: 0.561, blue: 0.796)     // #2F8FCB
+    static let violet = Color(red: 0.427, green: 0.294, blue: 0.820)   // #6D4BD1
+    static let bad = Color(red: 0.698, green: 0.227, blue: 0.169)      // #B23A2B
+
+    static func body(_ size: CGFloat) -> Font { .custom("DMSans-9ptRegular", size: size) }
+
+    /// One soft sky-blue light in a fixed spot; the rest of the page stays clean.
+    static func background(glow: UnitPoint) -> some View {
+        bg.overlay(
+            RadialGradient(colors: [Color(red: 0.498, green: 0.761, blue: 0.945).opacity(0.55), sky.opacity(0.22), .clear],
+                           center: glow, startRadius: 0, endRadius: 380)
+        )
+        .ignoresSafeArea()
+    }
+
+    /// Bold title with one word in the violet serif, as on the web.
+    static func title(_ plain: String, _ fancy: String) -> some View {
+        (Text(plain).font(.custom("BricolageGrotesque-96ptExtraBold", size: 44)).foregroundColor(ink)
+            + Text(fancy).font(.custom("InstrumentSerif-Italic", size: 52)).foregroundColor(violet))
+            .kerning(-1.2)
+    }
+
+    /// Clear glass pill: faint sky tint, bright rim, a shine on top and an ink circle with the arrow.
+    static func glassLabel(_ text: String) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "arrow.right")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(.white)
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(LinearGradient(colors: [ink, Color(red: 0.165, green: 0.137, blue: 0.314)], startPoint: .topLeading, endPoint: .bottomTrailing)))
+            Text(text).font(Pulse.body(17)).fontWeight(.semibold).foregroundColor(ink)
+            Spacer()
+        }
+        .padding(7)
+        .frame(height: 60)
+        .background(
+            Capsule().fill(LinearGradient(colors: [sky.opacity(0.7), .white.opacity(0.75), sky.opacity(0.6)], startPoint: .leading, endPoint: .trailing))
+                .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.85), .clear], startPoint: .top, endPoint: .center)).padding(.horizontal, 10).padding(.top, 2))
+                .overlay(Capsule().strokeBorder(Color.white, lineWidth: 1.5))
+        )
+        .shadow(color: blue.opacity(0.28), radius: 14, y: 10)
+    }
+
+    /// Sinks a little under the finger and springs back.
+    struct PressStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .animation(.spring(response: 0.3, dampingFraction: 0.55), value: configuration.isPressed)
         }
     }
 }
@@ -99,6 +186,10 @@ struct WebView: UIViewRepresentable {
         view.uiDelegate = context.coordinator
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
+        view.isOpaque = false
+        view.backgroundColor = UIColor(red: 0.957, green: 0.949, blue: 0.980, alpha: 1) // no white flash before the page draws
+        view.scrollView.backgroundColor = view.backgroundColor
+        view.scrollView.contentInsetAdjustmentBehavior = .never
         context.coordinator.webView = view
         view.load(URLRequest(url: url))
         return view

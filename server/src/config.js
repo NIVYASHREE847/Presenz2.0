@@ -66,6 +66,15 @@ const config = {
   qrSecret: secret('QR_SECRET', 32),
   faceKey: Buffer.from(secret('FACE_KEY', 32), 'hex').subarray(0, 32),
   tokenDays: 365,
+  // "Continue with Google" through Firebase. The web settings below are public by design (not secrets).
+  // GOOGLE_SIGNIN=off turns it off. Only accounts on googleDomain are accepted.
+  google: /^(0|false|no|off)$/i.test(String(process.env.GOOGLE_SIGNIN || '').trim()) ? null : {
+    projectId: process.env.FIREBASE_PROJECT_ID || 'smart-attendance-system-a42b9',
+    apiKey: process.env.FIREBASE_API_KEY || 'AIzaSyCV5k1KPbfMYIROVXNxApaJwQph-Zxc-aY',
+    appId: process.env.FIREBASE_APP_ID || '1:270426216136:web:1a4885a86c673f9c27b7fd',
+    authDomain: process.env.FIREBASE_AUTH_DOMAIN || 'smart-attendance-system-a42b9.firebaseapp.com',
+    domain: String(process.env.GOOGLE_EMAIL_DOMAIN || 'citchennai.net').trim().toLowerCase(),
+  },
 };
 config.windowStart = hhmmToSeconds(config.windowStartText, 7 * 3600 + 20 * 60);
 config.windowEnd = hhmmToSeconds(config.windowEndText, 8 * 3600 + 5 * 60);

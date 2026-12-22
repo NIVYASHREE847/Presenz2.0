@@ -38,8 +38,15 @@ object Prefs {
     }
 
     var serverUrl: String
-        get() = sp.getString("server_url", "") ?: ""
+        get() = sp.getString("server_url", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_SERVER
         set(v) = sp.edit().putString("server_url", v.trim().trimEnd('/')).apply()
+
+    /** The live Presenz server; "Change server" on the login screen can point the app elsewhere. */
+    const val DEFAULT_SERVER = "https://presenz-124s.onrender.com"
+
+    var onboarded: Boolean
+        get() = sp.getBoolean("onboarded", false)
+        set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
     var token: String?
         get() = sp.getString("token", null)

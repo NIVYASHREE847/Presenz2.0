@@ -290,7 +290,7 @@ class SessionActivity : BaseActivity() {
                         }
                         delay(200)
                     } catch (e: ApiException) {
-                        if (e.code == 401) { Prefs.logout(); goTo(WelcomeActivity::class.java, clearTask = true); return@repeatOnLifecycle }
+                        if (e.code == 401) { Prefs.logout(); goTo(LoginActivity::class.java, clearTask = true); return@repeatOnLifecycle }
                         if (e.code == 409 || e.code == 403 || e.code == 404) {
                             qrImage.setImageBitmap(null)
                             countdown.text = e.message

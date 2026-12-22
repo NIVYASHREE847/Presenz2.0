@@ -23,7 +23,7 @@
     <style name="Theme.SmartAttendance" parent="Base.SmartAttendance" />
 
     <style name="Theme.SmartAttendance.Splash" parent="Base.SmartAttendance">
-        <item name="android:windowBackground">@color/neutral_primary</item>
+        <item name="android:windowBackground">@color/pulse_bg</item>
     </style>
 
     <!-- STUDENT theme: blue -->
@@ -50,6 +50,62 @@
         <item name="android:windowBackground">@color/faculty_bg</item>
     </style>
 
+    <!-- PULSE theme: onboarding and login -->
+    <style name="Theme.SmartAttendance.Pulse" parent="Base.SmartAttendance">
+        <item name="colorPrimary">@color/ink</item>
+        <item name="colorPrimaryContainer">@color/lilac_l</item>
+        <item name="colorOnPrimaryContainer">@color/lilac_d</item>
+        <item name="colorSecondary">@color/lilac_d</item>
+        <item name="android:colorBackground">@color/pulse_bg</item>
+        <item name="android:windowBackground">@color/pulse_bg</item>
+        <item name="android:fontFamily">@font/dm_sans_regular</item>
+        <item name="android:textColorHighlight">@color/lilac</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Pulse.Title" parent="">
+        <item name="android:fontFamily">@font/bricolage_bold</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">38sp</item>
+        <item name="android:letterSpacing">-0.035</item>
+        <item name="android:lineSpacingMultiplier">0.92</item>
+    </style>
+
+    <style name="Pulse.Body" parent="">
+        <item name="android:fontFamily">@font/dm_sans_regular</item>
+        <item name="android:textColor">@color/pulse_soft</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:lineSpacingMultiplier">1.25</item>
+    </style>
+
+    <style name="Pulse.Label" parent="">
+        <item name="android:fontFamily">@font/dm_sans_medium</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:layout_marginTop">16dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+    </style>
+
+    <style name="Pulse.Field" parent="Widget.Material3.TextInputLayout.FilledBox">
+        <item name="boxBackgroundColor">@color/field</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxStrokeWidthFocused">0dp</item>
+        <item name="boxCornerRadiusTopStart">18dp</item>
+        <item name="boxCornerRadiusTopEnd">18dp</item>
+        <item name="boxCornerRadiusBottomStart">18dp</item>
+        <item name="boxCornerRadiusBottomEnd">18dp</item>
+        <item name="hintEnabled">false</item>
+        <item name="startIconTint">#7A7590</item>
+        <item name="endIconTint">#7A7590</item>
+    </style>
+
+    <style name="Pulse.ButtonText" parent="">
+        <item name="android:fontFamily">@font/dm_sans_medium</item>
+        <item name="android:textColor">@color/white</item>
+        <item name="android:textSize">17sp</item>
+    </style>
+
+
     <!-- Widgets -->
     <style name="Widget.App.Card" parent="Widget.Material3.CardView.Elevated">
         <item name="cardCornerRadius">16dp</item>
@@ -61,6 +117,13 @@
         <item name="android:minHeight">58dp</item>
         <item name="android:textSize">16sp</item>
         <item name="cornerRadius">14dp</item>
+    </style>
+
+    <style name="Pulse.SignupField" parent="Pulse.Field">
+        <item name="hintEnabled">true</item>
+        <item name="hintTextColor">@color/lilac_d</item>
+        <item name="android:textColorHint">#8A8599</item>
+        <item name="android:layout_marginTop">12dp</item>
     </style>
 
     <style name="App.OutlineButton" parent="Widget.Material3.Button.OutlinedButton">
